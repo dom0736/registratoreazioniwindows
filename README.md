@@ -11,6 +11,11 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 - Si apre da **Impostazioni → Demo interattiva → Apri**, dal pulsante ▶ in alto nella Guida e dai pulsanti «Guarda la demo» di ogni sezione della Guida.
 - Alla **prima volta** che si apre il programma compare «Sembra la tua prima volta qui» con **Guarda la demo** o **Salta**. Non torna più.
 
+## Novità della versione 2.3
+- **Tasti «attaccati» sistemati**: alcuni programmi (macchine virtuali, Alt+Tab, Strumento di cattura) «inghiottivano» il rilascio di Alt, Win o Maiusc: da quel momento ogni lettera veniva registrata come scorciatoia («Alt+U», «Win+Maiusc+A»…). Ora il programma controlla quali tasti sono davvero premuti e il testo resta testo.
+- **Cosa registrare, a scelta multipla**: **Tutto**, **Solo queste** (si spuntano uno o più programmi) oppure **Tutto tranne** (si spuntano quelli da non registrare, per esempio il programma degli appunti). Prima si poteva scegliere un solo programma.
+- **Macchine virtuali** (Impostazioni → Macchine virtuali, spento di default): fa comparire nella schermata iniziale la riga **Macchine virtuali**. Con **Sì**, per VMware, VirtualBox e Hyper-V lo screenshot comprende tutta la finestra del programma (barra laterale, finestre di dialogo e menu compresi). Per tornare allo schermo intero: `"vm_ritaglia": false` in `config.json`.
+
 ## Novità della versione 2.2
 - **Cerca** (prima «Trova testi»): ora cerca in tutti i passi, non solo nei testi digitati. Puoi scegliere se servono **tutte le parole**, **una qualsiasi** o una **frase esatta**; con `-parola` escludi una parola e con le virgolette cerchi una frase. Accenti ignorati, pulsante **Aa** per distinguere maiuscole e minuscole, parole trovate evidenziate. Scorciatoia **Ctrl+K**.
 - **Filtri**: dove cercare (descrizioni, testi digitati, finestre), tipo di azione, finestra, fascia oraria e «solo modificati». Si azzerano con un clic.
@@ -33,7 +38,7 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 - Un colore per ogni tipo di azione: rosso clic sinistro, blu destro, verde centrale, viola doppio clic, arancione trascinamento, verde acqua tastiera.
 - Tutto in una sola finestra, senza popup. Durante la registrazione resta solo una barretta piccola e trascinabile (pallino rosso fisso, pulsanti rotondi per pausa e fine), nascosta dagli screenshot. Con **Fine** la registrazione si ferma ma non si salva: puoi scegliere il nome e salvare, oppure **Riprendere** da dove eri.
 - **Demo interattiva** con finestre simulate, collegata a guida e Impostazioni (vedi sopra).
-- **Solo un programma**: nella schermata iniziale, «Cosa registrare» permette di scegliere un programma aperto. Clic e tasti fatti altrove vengono ignorati (utile se trascini una finestra o ne apri un'altra senza accorgertene).
+- **Cosa registrare**: nella schermata iniziale si sceglie tra tutto, solo alcuni programmi aperti o tutto tranne alcuni. Clic e tasti fatti negli altri programmi vengono ignorati (utile se trascini una finestra o ne apri un'altra senza accorgertene).
 - **Ultimi passi**: il pulsante con le tre righette sulla barretta apre un elenco degli ultimi 5 passi registrati, aggiornato in tempo reale. Una **×** accanto a ogni passo della registrazione in corso lo elimina insieme al suo screenshot (utile per un clic sbagliato).
 - Il testo digitato viene raggruppato: una riga di comando = un passo, non uno per lettera.
 - Quattro qualità (Minima, Leggera, Normale, Nitida) per tenere leggere le immagini.
@@ -79,7 +84,7 @@ pyinstaller --onefile --windowed --name RegistratoreAzioni --collect-submodules 
 ## Impostazioni
 Cartella dei progetti, tema, nascondere la barra dagli screenshot e **Testo digitato** (se lo spegni compare un avviso: restano solo pallini al posto delle lettere) si cambiano da **Impostazioni** dentro il programma.
 Il file `%APPDATA%\RegistratoreAzioni\config.json` contiene anche le qualità, i tasti (`tasto_pausa`, `tasto_fine`),
-la pausa che chiude un passo di testo (`pausa_digitazione_sec`), `registra_testo_digitato`, `nascondi_barra`, il tema e la compressione (`jpeg_motore`, `moz_qualita`, `moz_scala`, `moz_444`).
+la pausa che chiude un passo di testo (`pausa_digitazione_sec`), `registra_testo_digitato`, `nascondi_barra`, il tema, la compressione (`jpeg_motore`, `moz_qualita`, `moz_scala`, `moz_444`) e le macchine virtuali (`modalita_vm`, `vm_attiva`, `vm_ritaglia`).
 
 `tools/cjpeg.exe` è MozJPEG 4.1.1 compilato dal sorgente ufficiale ([mozilla/mozjpeg](https://github.com/mozilla/mozjpeg)).
 
