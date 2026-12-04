@@ -40,7 +40,7 @@ from pynput.keyboard import Key
 from pynput.mouse import Button
 
 APP = "Registratore Azioni"
-VERSION = "2.2"
+VERSION = "2.3"
 EMAIL = "domenico.castaldod29@gmail.com"
 
 # Coordinate del mouse e pixel dello schermo devono coincidere (schermi HiDPI)
@@ -134,6 +134,9 @@ CONFIG_DEFAULT = {
     "moz_scala": 100,           # 50-100 (% della dimensione dello schermo)
     "moz_444": False,           # True = colori a piena risoluzione (bordi dei riquadri piu' netti)
     "benvenuto_visto": False,   # True dopo il popup «sembra la tua prima volta qui»
+    "modalita_vm": False,       # True = nella schermata iniziale compare «Macchine virtuali» (Impostazioni)
+    "vm_attiva": False,         # ultima scelta fatta in quella schermata (Sì/No)
+    "vm_ritaglia": True,        # in modalità macchine virtuali: screenshot della sola finestra del programma (con tutte le sue finestre)
 }
 
 
@@ -656,6 +659,77 @@ def finestra_sotto_punto(x: int, y: int) -> int:
         return 0
 
 
+# Programmi per macchine virtuali: se la modalità «Macchine virtuali» è accesa, per questi programmi lo
+# screenshot comprende tutte le loro finestre (finestra principale con barre laterali, finestre di dialogo, menu).
+VM_PROGRAMMI = ("vmware.exe", "vmplayer.exe", "virtualboxvm.exe", "virtualbox.exe", "vmconnect.exe")
+
+# Tasti modificatori: nome -> codici virtuali di Windows (VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN/VK_RWIN)
+VK_MODIFICATORI = {"Ctrl": (0x11,), "Alt": (0x12,), "Maiusc": (0x10,), "Win": (0x5B, 0x5C)}
+
+
+def modificatori_premuti():
+    """Modificatori davvero premuti in questo istante secondo Windows (insieme di nomi), o None se non si può sapere.
+    Serve perché alcuni programmi (macchine virtuali, Alt+Tab, Strumento di cattura) «inghiottono» il rilascio
+    di un tasto: l'elenco tenuto dal programma resterebbe con Alt o Win attaccato e ogni lettera diventerebbe una scorciatoia."""
+    try:
+        gk = ctypes.windll.user32.GetAsyncKeyState
+        gk.argtypes = [ctypes.c_int]
+        gk.restype = ctypes.c_short
+        return {nome for nome, vks in VK_MODIFICATORI.items() if any(gk(vk) < 0 for vk in vks)}
+    except Exception:
+        return None
+
+
+def rettangolo_programma(pid: int, margine: int = 8):
+    """Rettangolo (sinistra, alto, destra, basso) che contiene TUTTE le finestre visibili di un programma:
+    la finestra principale con le sue barre laterali, le finestre di dialogo, i menu. Così in uno screenshot
+    non si taglia niente. None se non si riesce a calcolarlo."""
+    if not pid:
+        return None
+    trovate = []
+    try:
+        u = ctypes.windll.user32
+        dwm = ctypes.windll.dwmapi
+        u.IsWindowVisible.argtypes = [wintypes.HWND]
+        u.IsIconic.argtypes = [wintypes.HWND]
+        proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def cb(hwnd, _lp):
+            try:
+                if _pid_finestra(hwnd) != pid or not u.IsWindowVisible(hwnd) or u.IsIconic(hwnd):
+                    return True
+                nascosta = wintypes.DWORD(0)  # DWMWA_CLOAKED: finestre «fantasma»
+                if dwm.DwmGetWindowAttribute(wintypes.HWND(hwnd), 14, ctypes.byref(nascosta), 4) == 0 and nascosta.value:
+                    return True
+                r = wintypes.RECT()
+                # DWMWA_EXTENDED_FRAME_BOUNDS: il bordo vero, senza l'ombra invisibile di Windows 10/11
+                if dwm.DwmGetWindowAttribute(wintypes.HWND(hwnd), 9, ctypes.byref(r), ctypes.sizeof(r)) != 0:
+                    u.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(r))
+                if r.right - r.left > 0 and r.bottom - r.top > 0:
+                    trovate.append((r.left, r.top, r.right, r.bottom))
+            except Exception:
+                pass
+            return True
+
+        u.EnumWindows(proc(cb), 0)
+    except Exception:
+        _log.exception("Errore nel calcolo dell'area del programma")
+        return None
+    if not trovate:
+        return None
+    return (min(r[0] for r in trovate) - margine, min(r[1] for r in trovate) - margine,
+            max(r[2] for r in trovate) + margine, max(r[3] for r in trovate) + margine)
+
+
+def descrizione_filtro(modo, apps) -> str:
+    """«Solo chrome.exe», «Tutto tranne 2 programmi»… Vuoto se si registra tutto."""
+    apps = sorted(apps or [])
+    if modo not in ("solo", "tranne") or not apps:
+        return ""
+    quanti = apps[0] if len(apps) == 1 else f"{len(apps)} programmi"
+    return f"Solo {quanti}" if modo == "solo" else f"Tutto tranne {quanti}"
+
+
 def elenca_app() -> list:
     """Programmi con una finestra aperta: [(nome_exe, titolo_di_una_finestra)], in ordine alfabetico.
     Esclude questo programma, le finestre nascoste e quelle di servizio."""
@@ -866,9 +940,14 @@ def _istanza_unica() -> bool:
 
 class Registratore:
     def __init__(self, cartella: Path, nome_modo: str, modo: dict, cfg: dict, esistente: dict | None = None,
-                 app: str | None = None):
+                 filtro: dict | None = None, vm: bool = False):
         self.dir = Path(cartella)
-        self.app = (app or "").lower() or None  # se impostato: si registra solo questo programma (es. "chrome.exe")
+        # filtro: {"modo": "tutto" | "solo" | "tranne", "app": ["chrome.exe", ...]}
+        #   solo   = si registrano solo questi programmi; tranne = si registra tutto fuori da questi
+        filtro = filtro or {}
+        self.modo_filtro = filtro.get("modo") if filtro.get("modo") in ("solo", "tranne") else "tutto"
+        self.apps_filtro = {str(a).lower() for a in filtro.get("app", ()) if a}
+        self.vm = bool(vm)          # modalità macchine virtuali: screenshot della finestra del programma, intera
         self.nome_modo = nome_modo
         self.modo = modo
         self.cfg = cfg
@@ -882,6 +961,7 @@ class Registratore:
         self.buf = ""
         self.timer = None
         self.mods = set()
+        self.mod_t = {}             # quando è stato premuto ogni modificatore (serve a non buttarlo se appena rilasciato)
         self.press = None
         self.last_click = None
         self.last_special = (None, 0.0)
@@ -1016,14 +1096,56 @@ class Registratore:
     def riprendi(self):
         self.paused = False
         self.press = None
+        self.mods.clear()  # durante la pausa un rilascio può essere sfuggito: si riparte da quello che Windows dice ora
 
     def _app_ok(self, x=None, y=None) -> bool:
         """True se l'azione va registrata. Senza filtro è sempre vero; con il filtro conta la finestra
-        sotto il mouse (clic) o quella in primo piano (tastiera)."""
-        if not self.app:
+        sotto il mouse (clic) o quella in primo piano (tastiera). «solo»: solo i programmi scelti;
+        «tranne»: tutto fuori dai programmi scelti."""
+        if self.modo_filtro == "tutto" or not self.apps_filtro:
             return True
         hwnd = finestra_sotto_punto(x, y) if x is not None else finestra_primo_piano()
-        return exe_finestra(hwnd).lower() == self.app
+        scelto = exe_finestra(hwnd).lower() in self.apps_filtro
+        return scelto if self.modo_filtro == "solo" else not scelto
+
+    def descr_filtro(self) -> str:
+        return descrizione_filtro(self.modo_filtro, self.apps_filtro)
+
+    def _pid_vm(self, hwnd) -> int:
+        """Identificativo del processo se la finestra è di un programma per macchine virtuali, altrimenti 0."""
+        if not hwnd:
+            return 0
+        return _pid_finestra(hwnd) if exe_finestra(hwnd).lower() in VM_PROGRAMMI else 0
+
+    def _regione_vm(self, sct, pid):
+        """Zona dello schermo da fotografare in modalità macchine virtuali: l'insieme di tutte le finestre del
+        programma (con barre laterali e finestre di dialogo), limitato allo schermo. None = si usa lo schermo intero."""
+        r = rettangolo_programma(pid)
+        if not r:
+            return None
+        d = sct.monitors[0]  # l'insieme di tutti gli schermi
+        sx, sy = max(r[0], d["left"]), max(r[1], d["top"])
+        dx, dy = min(r[2], d["left"] + d["width"]), min(r[3], d["top"] + d["height"])
+        if dx - sx < 320 or dy - sy < 240:
+            return None
+        return {"left": sx, "top": sy, "width": dx - sx, "height": dy - sy}
+
+    def _sincronizza_modificatori(self):
+        """Allinea l'elenco dei modificatori premuti con quello che Windows dice adesso. Toglie quelli rimasti
+        «attaccati» (rilascio inghiottito da una macchina virtuale, da Alt+Tab, dallo Strumento di cattura)
+        e aggiunge quelli premuti di cui non è arrivato l'evento."""
+        reali = modificatori_premuti()
+        if reali is None:
+            return
+        ora = time.time()
+        for g in list(self.mods):
+            base = "Alt" if g == "AltGr" else g
+            if base not in reali and ora - self.mod_t.get(g, 0.0) > 0.15:  # 0,15 s: non butto un tasto appena rilasciato
+                self.mods.discard(g)
+        for g in reali:
+            if g not in self.mods:
+                self.mods.add(g)
+                self.mod_t[g] = ora
 
     # ---- mouse ----
     def _on_scroll(self, x, y, dx, dy):
@@ -1045,7 +1167,8 @@ class Registratore:
             if not self._app_ok(x, y):  # clic su un altro programma: lo ignoro (e ignoro anche il rilascio)
                 self.press = None
                 return
-            self.press = (x, y, now, button)
+            vm_pid = self._pid_vm(finestra_sotto_punto(x, y)) if self.vm else 0
+            self.press = (x, y, now, button, vm_pid)
             self._flush_typing()
             nome = {Button.left: "sinistro", Button.right: "destro",
                     Button.middle: "centrale"}.get(button, "extra")
@@ -1055,12 +1178,12 @@ class Registratore:
                 self.q.put({"kind": "doppio"})
                 self.last_click = None
             else:
-                self.q.put({"kind": "click", "x": x, "y": y, "button": nome, "t": now})
+                self.q.put({"kind": "click", "x": x, "y": y, "button": nome, "t": now, "vm_pid": vm_pid})
                 self.last_click = (now, x, y, button)
         else:
             p, self.press = self.press, None
             if p and math.hypot(x - p[0], y - p[1]) > 25:
-                self.q.put({"kind": "drag", "x": p[0], "y": p[1], "x2": x, "y2": y, "t": p[2]})
+                self.q.put({"kind": "drag", "x": p[0], "y": p[1], "x2": x, "y2": y, "t": p[2], "vm_pid": p[4]})
 
     # ---- tastiera ----
     def _on_release(self, key):
@@ -1078,12 +1201,14 @@ class Registratore:
         g = gruppo_modificatore(key)
         if g:
             self.mods.add(g)
+            self.mod_t[g] = time.time()
             return
         if not self.running or self.paused or key in TASTI_IGNORATI:
             return
         if not self._app_ok():  # sto scrivendo in un altro programma
             return
 
+        self._sincronizza_modificatori()  # niente Alt/Win «attaccati»: conta quello che Windows dice adesso
         mods = self.mods
         altgr_like = "AltGr" in mods or ("Ctrl" in mods and "Alt" in mods)
         char = getattr(key, "char", None)
@@ -1188,6 +1313,12 @@ class Registratore:
             if m["left"] <= px < m["left"] + m["width"] and m["top"] <= py < m["top"] + m["height"]:
                 mon = m
                 break
+        if self.vm and self.cfg.get("vm_ritaglia", True):
+            # Macchine virtuali: tutta la finestra del programma (barre laterali, finestre di dialogo e menu compresi)
+            pid = ev.get("vm_pid", 0) if kind in ("click", "drag") else self._pid_vm(finestra_primo_piano())
+            regione = self._regione_vm(sct, pid) if pid else None
+            if regione:
+                mon = regione
 
         shot = sct.grab(mon)
         img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
@@ -2805,7 +2936,9 @@ class App:
         self.var_fine = tk.StringVar(master=self.root)
         self.barra_nascosta = None
         self.rec = None
-        self.app_scelta = None      # None = tutto lo schermo; altrimenti (nome_exe, titolo) del programma da registrare
+        # cosa registrare: "tutto", "solo" (solo i programmi scelti) o "tranne" (tutto fuori dai programmi scelti);
+        # "app" = nomi degli exe in minuscolo. Non si salva: a ogni avvio si riparte da «Tutto lo schermo».
+        self.filtro_app = {"modo": "tutto", "app": []}
         self.mostra_passi = False   # pannello «ultimi passi» aperto sulla barretta
         self._firma_passi = None
         self.in_chiusura = False
@@ -3111,7 +3244,9 @@ class App:
         msg = self._corto(msg) if msg else msg
         righe = max(1, self._righe_testo(msg, 312)) if msg else 1
         self._righe_msg = righe
-        y_msg = 462
+        vm_on = bool(self.cfg.get("modalita_vm", False))  # attivata in Impostazioni: compare la riga «Macchine virtuali»
+        dv = 58 if vm_on else 0
+        y_msg = 462 + dv
         self._scena("avvio", 380, y_msg + 14 * righe + 72, pos)
         self.root.title(APP)
         self.root.attributes("-topmost", False)
@@ -3134,20 +3269,23 @@ class App:
         self._sel_modo(self.var_modo, salva=False)
 
         self._etichetta(34, 244, "Cosa registrare")
-        if self.app_scelta:
-            testo_app = f"Solo {self.app_scelta[0]}   ›"
-        else:
-            testo_app = "Tutto lo schermo   ›"
+        testo_app = (descrizione_filtro(self.filtro_app["modo"], self.filtro_app["app"]) or "Tutto lo schermo") + "   ›"
         self._bottone(34, 264, 312, 36, testo_app, self._scena_app, font=FONT)
 
-        self._bottone(34, 318, 312, 48, "Avvia registrazione", self._avvia, primario=True)
-        self._bottone(34, 374, 312, 36, "Apri un progetto", self._scena_progetti, font=FONT)
+        if vm_on:
+            self._etichetta(34, 312, "Macchine virtuali")
+            self._aiuto(337, 319, "macchine-virtuali")
+            self._sel_vm = self._pillole(34, 332, ["No", "Sì"], "Sì" if self.cfg.get("vm_attiva") else "No",
+                                         self._imposta_vm_attiva, w=96, h=30)
+
+        self._bottone(34, 318 + dv, 312, 48, "Avvia registrazione", self._avvia, primario=True)
+        self._bottone(34, 374 + dv, 312, 36, "Apri un progetto", self._scena_progetti, font=FONT)
         pausa = str(self.cfg.get("tasto_pausa", "f10")).upper()
         fine = str(self.cfg.get("tasto_fine", "f9")).upper()
-        self._testo(190, 424, f"{pausa} pausa   ·   {fine} fine", FONT_S, c["mut"], anchor="n")
+        self._testo(190, 424 + dv, f"{pausa} pausa   ·   {fine} fine", FONT_S, c["mut"], anchor="n")
         if not self.cfg.get("registra_testo_digitato", True):
             # promemoria: finche' e' spento, nei passi ci sono solo pallini. Un clic porta alle Impostazioni.
-            avv = self._testo(190, 442, "Testo digitato spento: nei passi solo pallini", FONT_S, c["err"], anchor="n")
+            avv = self._testo(190, 442 + dv, "Testo digitato spento: nei passi solo pallini", FONT_S, c["err"], anchor="n")
             self._mani((avv,), click=lambda _e: self._scena_impostazioni(),
                        entra=lambda _e: self.cv.config(cursor="hand2"), esce=lambda _e: self.cv.config(cursor=""))
 
@@ -3163,6 +3301,15 @@ class App:
         if msg:
             self._msg(msg, ok)
         self.root.bind("<Return>", lambda _e: self._avvia())
+
+    def _imposta_vm_attiva(self, nome):
+        """Sì/No sulla schermata iniziale: la scelta si ricorda."""
+        self.cfg["vm_attiva"] = nome == "Sì"
+        salva_config(self.cfg)
+        self._sel_vm(nome)
+
+    def _vm_in_uso(self) -> bool:
+        return bool(self.cfg.get("modalita_vm", False) and self.cfg.get("vm_attiva", False))
 
     def _sel_modo(self, nome, salva=True):
         self.var_modo = nome
@@ -3210,43 +3357,79 @@ class App:
                 pass
 
     # ---- scelta del programma da registrare ----
-    def _scena_app(self):
-        self._scena("app", 380, 480)
+    def _scena_app(self, tmp=None):
+        """Cosa registrare: tutto, solo alcuni programmi (si spuntano) oppure tutto tranne alcuni."""
+        c = self.c
+        if tmp is None:
+            tmp = {"modo": self.filtro_app["modo"], "app": set(self.filtro_app["app"])}
+        self._tmp_filtro = tmp
+        self._scena("app", 380, 530)
         self.root.title(f"Cosa registrare · {APP}")
-        self._campo_bg(34, 126, 312, 220)
+        self._campo_bg(34, 202, 312, 186)
         self._sfondo_pronto()
 
         self._link(34, 24, "‹  Indietro", self._scena_avvio, font=FONT)
         self._aiuto(337, 31, "programma")
         self._testo(34, 58, "Cosa registrare", FONT_T)
-        self._etichetta(34, 104, "Scegli un programma aperto")
+        nomi = {"tutto": "Tutto", "solo": "Solo queste", "tranne": "Tutto tranne"}
+        self._pillole(34, 100, list(nomi.values()), nomi[tmp["modo"]], self._cambia_modo_filtro, w=100, h=32, gap=6)
+        spiega = {"tutto": "Registra tutto quello che fai sullo schermo.",
+                  "solo": "Spunta i programmi da registrare. Quello che fai negli altri non viene salvato.",
+                  "tranne": "Spunta i programmi da NON registrare. Il resto viene registrato."}
+        self._testo(34, 146, spiega[tmp["modo"]], FONT_S, c["mut"], width=312)
+        self._etichetta(34, 184, "Programmi aperti")
 
-        self._app_elenco = [None] + elenca_app()
-        lb = self._lista(132, 208)
-        sel = 0
-        for i, voce in enumerate(self._app_elenco):
-            if voce is None:
-                lb.insert("end", "Tutto lo schermo")
-            else:
-                exe, titolo = voce
-                titolo = titolo if len(titolo) <= 34 else titolo[:33] + "…"
-                lb.insert("end", f"{exe}  —  {titolo}")
-                if self.app_scelta and exe.lower() == self.app_scelta[0].lower():
-                    sel = i
-        lb.selection_set(sel)
-        lb.see(sel)
-        lb.bind("<Double-Button-1>", lambda _e: self._conferma_app())
+        # programmi aperti + quelli già scelti ma ora chiusi (così non spariscono dalla scelta)
+        voci = {}
+        for exe, titolo in elenca_app():
+            titolo = titolo if len(titolo) <= 34 else titolo[:33] + "…"
+            voci[exe.lower()] = f"{exe}  —  {titolo}"
+        for a in sorted(tmp["app"]):
+            voci.setdefault(a, f"{a}  —  (non aperto)")
+        self._app_chiavi = sorted(voci, key=str.lower)
+        lb = self._lista(208, 174)
+        lb.config(selectmode="multiple")
+        for i, k in enumerate(self._app_chiavi):
+            lb.insert("end", voci[k])
+            if k in tmp["app"]:
+                lb.selection_set(i)
+        if tmp["modo"] == "tutto":  # niente da scegliere: la lista resta visibile ma spenta
+            lb.config(state="disabled", fg=c["mut"])
         self.lb_app = lb
-        self._bottone(34, 358, 140, 32, "Aggiorna elenco", self._scena_app, font=FONT)
-        self._bottone(34, 402, 312, 44, "Scegli", self._conferma_app, primario=True)
+
+        self._bottone(34, 400, 140, 32, "Aggiorna elenco", lambda: self._scena_app(self._leggi_filtro_tmp()), font=FONT)
+        self._bottone(34, 444, 312, 44, "Fatto", self._conferma_app, primario=True)
+        self.t_msg = self._testo(34, 496, "", FONT_S, c["err"], width=312)
         self.root.bind("<Return>", lambda _e: self._conferma_app())
         self.root.bind("<Escape>", lambda _e: self._scena_avvio())
+
+    def _leggi_filtro_tmp(self):
+        """Porta nella scelta provvisoria i programmi spuntati adesso in lista."""
+        t = self._tmp_filtro
+        try:
+            t["app"] = {self._app_chiavi[int(i)] for i in self.lb_app.curselection()}
+        except Exception:
+            pass
+        return t
+
+    def _cambia_modo_filtro(self, nome):
+        t = self._leggi_filtro_tmp()
+        t["modo"] = {"Tutto": "tutto", "Solo queste": "solo", "Tutto tranne": "tranne"}[nome]
+        if t["modo"] == "solo" and not t["app"] and self._vm_in_uso():
+            # in modalità macchine virtuali, «Solo queste» parte con i programmi per macchine virtuali già aperti
+            t["app"] = {e.lower() for e, _ in elenca_app() if e.lower() in VM_PROGRAMMI}
+        self._scena_app(t)
 
     def _conferma_app(self):
         if self.scena != "app":
             return
-        sel = self.lb_app.curselection()
-        self.app_scelta = self._app_elenco[int(sel[0])] if sel else None
+        t = self._leggi_filtro_tmp()
+        if t["modo"] == "solo" and not t["app"]:
+            self.cv.itemconfig(self.t_msg, text="Spunta almeno un programma, oppure scegli «Tutto».")
+            return
+        if t["modo"] == "tranne" and not t["app"]:
+            t["modo"] = "tutto"  # niente da escludere = si registra tutto
+        self.filtro_app = {"modo": t["modo"], "app": sorted(t["app"]) if t["modo"] != "tutto" else []}
         self._scena_avvio()
 
     # ---- impostazioni ----
@@ -3261,7 +3444,7 @@ class App:
         avviso = ("Se lo spegni, le lettere che digiti non vengono salvate: nei passi e in «Cerca» "
                   "ci saranno solo pallini (•••) e dopo non si potranno più recuperare.")
         righe_av = self._righe_testo(avviso, X1 - X0) if conf else 0
-        altezze = (80, 62, 62, 42 + 15 * righe_av + 58 if conf else 62, 62, 62, 62, 62)
+        altezze = (80, 62, 62, 42 + 15 * righe_av + 58 if conf else 62, 62, 86, 62, 62, 62)
         tot = 96 + sum(altezze) + 36
         vis = min(tot, max(400, int(self.root.winfo_screenheight() / self.k) - 130))  # lascia posto a barra del titolo e Start
         self._scena("impostazioni", W_, vis)
@@ -3320,17 +3503,24 @@ class App:
             riassunto = "Standard   ›"
         self._bottone(X1 - 170, riga_y(4) - 17, 170, 34, riassunto, self._scena_compressione, font=FONT)
 
+        # macchine virtuali: spento di default. Se lo accendi compare «Macchine virtuali» nella schermata iniziale
+        self._testo(X0, ys[5] + 14, "Macchine virtuali", FONT)
+        self._testo(X0, ys[5] + 36, "Per VMware, VirtualBox o Hyper-V. Se non sai cos'è, lascia No.", FONT_S, c["mut"],
+                    width=X1 - X0 - 150)
+        self._pillole(X1 - 136, riga_y(5) - 16, ["Sì", "No"], "Sì" if self.cfg.get("modalita_vm", False) else "No",
+                      self._imposta_vm, w=64, h=32, gap=8)
+
         massimo = str(int(self.cfg.get("backup_massimo", BACKUP_MASSIMO)))
         opzioni = ["5", "10", "20", "50"]
-        self._testo(X0, riga_y(5), "Backup da tenere", FONT, anchor="w")
-        self._pillole(X1 - 194, riga_y(5) - 16, opzioni, massimo if massimo in opzioni else "10",
+        self._testo(X0, riga_y(6), "Backup da tenere", FONT, anchor="w")
+        self._pillole(X1 - 194, riga_y(6) - 16, opzioni, massimo if massimo in opzioni else "10",
                       self._imposta_backup, w=44, h=32, gap=6)
 
-        self._testo(X0, riga_y(6), "Backup cancellati", FONT, anchor="w")
-        self._bottone(X1 - 130, riga_y(6) - 17, 130, 34, "Gestisci   ›", self._scena_backup, font=FONT)
+        self._testo(X0, riga_y(7), "Backup cancellati", FONT, anchor="w")
+        self._bottone(X1 - 130, riga_y(7) - 17, 130, 34, "Gestisci   ›", self._scena_backup, font=FONT)
 
-        self._testo(X0, riga_y(7), "Demo interattiva", FONT, anchor="w")
-        self._bottone(X1 - 130, riga_y(7) - 17, 130, 34, "Apri   ›", self._demo, font=FONT)
+        self._testo(X0, riga_y(8), "Demo interattiva", FONT, anchor="w")
+        self._bottone(X1 - 130, riga_y(8) - 17, 130, 34, "Apri   ›", self._demo, font=FONT)
         self.root.bind("<Escape>", lambda _e: self._scena_avvio())
         self._scorri_scena(tot, vis, self._imp_y if era_qui else 0)
 
@@ -3600,6 +3790,11 @@ class App:
         salva_config(self.cfg)
         self._scena_impostazioni()
 
+    def _imposta_vm(self, nome):
+        self.cfg["modalita_vm"] = nome == "Sì"
+        salva_config(self.cfg)
+        self._scena_impostazioni()
+
     def _imposta_barra(self, nome):
         self.cfg["nascondi_barra"] = nome == "Sì"
         salva_config(self.cfg)
@@ -3676,8 +3871,9 @@ class App:
         self._bottone(193, 372, 153, 44, "Riprendi", self._riprendi_selezionato)
         self._testo(190, 428, "Apri: guarda  ·  Riprendi: continua a registrare", FONT_S, c["mut"], anchor="n")
         self.t_msg = self._testo(34, 454, "", FONT_S, c["err"], width=312)
-        if self.app_scelta:
-            self.cv.itemconfig(self.t_msg, fill=c["mut"], text=f"Riprendi registrerà solo {self.app_scelta[0]}.")
+        filtro = descrizione_filtro(self.filtro_app["modo"], self.filtro_app["app"])
+        if filtro:
+            self.cv.itemconfig(self.t_msg, fill=c["mut"], text=f"Riprendi registrerà: {filtro[0].lower() + filtro[1:]}.")
         self.root.bind("<Return>", lambda _e: self._apri_selezionato())
         self.root.bind("<Escape>", lambda _e: self._scena_avvio())
 
@@ -3773,7 +3969,7 @@ class App:
             if nome_modo not in attive:
                 nome_modo = next(iter(attive))
         self.rec = Registratore(d, nome_modo, attive[nome_modo], self.cfg, esistente=dati,
-                             app=self.app_scelta[0] if self.app_scelta else None)
+                             filtro=dict(self.filtro_app), vm=self._vm_in_uso())
         self.in_chiusura = False
         try:
             self.rec.avvia()
@@ -3803,7 +3999,7 @@ class App:
 
         nome_modo = self.var_modo
         self.rec = Registratore(cartella, nome_modo, modalita_attive(self.cfg)[nome_modo], self.cfg,
-                             app=self.app_scelta[0] if self.app_scelta else None)
+                             filtro=dict(self.filtro_app), vm=self._vm_in_uso())
         self.in_chiusura = False
         try:
             self.rec.avvia()
@@ -3931,8 +4127,9 @@ class App:
 
         self.cv.create_line(self._px(14), self._px(40), self._px(self.w - 14), self._px(40), fill=c["linea"],
                             tags=("lista", "drag"))
-        if self.rec.app:
-            nuovo(self._testo(x0, y, f"Solo {self.rec.app}", FONT_S, c["mut"]))
+        etichette = [t for t in (self.rec.descr_filtro(), "Macchine virtuali" if self.rec.vm else "") if t]
+        if etichette:
+            nuovo(self._testo(x0, y, self._ellissi("  ·  ".join(etichette), w_testo), FONT_S, c["mut"]))
             y += 16
         if not reali:
             nuovo(self._testo(x0, y + 4, "Ancora nessun passo", FONT_S, c["mut"]))
