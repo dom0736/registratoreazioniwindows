@@ -40,7 +40,7 @@ from pynput.keyboard import Key
 from pynput.mouse import Button
 
 APP = "Registratore Azioni"
-VERSION = "2.3"
+VERSION = "2.4"
 EMAIL = "domenico.castaldod29@gmail.com"
 
 # Coordinate del mouse e pixel dello schermo devono coincidere (schermi HiDPI)
@@ -76,6 +76,12 @@ TEMA_HTML = "scuro"  # tema di partenza delle pagine HTML (lo sceglie l'utente n
 BARRA_STRETTA, BARRA_LARGA = 224, 310
 PASSI_RIGHE, PASSI_RIGA = 5, 36
 PASSI_ALTEZZA = 12 + PASSI_RIGHE * PASSI_RIGA + 16  # spazio sotto la barra (riga «Solo …» compresa)
+
+# Finestra larga con barra laterale (Home, Sezioni, Impostazioni): misure "logiche", si moltiplicano per la scala di Windows
+LARG_LATERALE = 150                      # barra laterale a sinistra
+LARG_PAG = 720                           # larghezza della finestra larga
+CX, CW = 186, 500                        # dove comincia e quanto è largo il contenuto (a destra restano 34)
+COL_B = 282                              # seconda colonna dei campi affiancati (la prima parte da CX)
 
 
 def risorsa(nome: str) -> Path:
@@ -137,6 +143,7 @@ CONFIG_DEFAULT = {
     "modalita_vm": False,       # True = nella schermata iniziale compare «Macchine virtuali» (Impostazioni)
     "vm_attiva": False,         # ultima scelta fatta in quella schermata (Sì/No)
     "vm_ritaglia": True,        # in modalità macchine virtuali: screenshot della sola finestra del programma (con tutte le sue finestre)
+    "sezione_corrente": "",     # sezione scelta nella Home (nome della cartella dentro la cartella dei progetti; vuoto = nessuna)
 }
 
 
@@ -358,6 +365,157 @@ def elenca_progetti(radice: Path) -> list:
     return sorted(trovati, key=lambda d: d.stat().st_mtime, reverse=True)
 
 
+# ---- sezioni: cartelle vere dentro la cartella dei progetti (una materia, un progetto, quello che vuoi) ----
+# Radice/Sezione/Progetto/passi.json. I progetti che stanno direttamente nella radice (quelli vecchi) restano
+# lì e compaiono in «Senza sezione»: niente si sposta da solo. Colore e nome stanno solo nella cartella.
+SEZIONE_FILE = "sezione.json"
+COLORI_SEZIONE = ["#3d6fff", "#22c55e", "#f59e0b", "#ec4899", "#8b5cf6", "#14b8a6", "#ef4444", "#94a3b8"]
+
+
+def nome_sezione_valido(nome: str):
+    """(nome pulito, errore). L'errore è vuoto se il nome va bene."""
+    n = pulisci_nome(nome or "")[:60].rstrip()
+    if not n or n.startswith("."):
+        return "", "Scrivi un nome per la sezione."
+    if n.lower() == CARTELLA_BACKUP.lower():
+        return "", "Questo nome è riservato ai backup."
+    return n, ""
+
+
+def elenca_sezioni(radice: Path) -> list:
+    """Sezioni = cartelle dentro `radice` che non sono progetti né il backup, in ordine alfabetico."""
+    try:
+        cartelle = [d for d in Path(radice).iterdir() if d.is_dir()]
+    except OSError:
+        return []
+    ok = [d for d in cartelle
+          if not d.name.startswith(".") and d.name.lower() != CARTELLA_BACKUP.lower()
+          and not (d / "passi.json").is_file()]
+    return sorted(ok, key=lambda d: d.name.lower())
+
+
+def conta_progetti(cartella: Path) -> int:
+    try:
+        return sum(1 for d in Path(cartella).iterdir() if d.is_dir() and (d / "passi.json").is_file())
+    except OSError:
+        return 0
+
+
+def tutti_i_progetti(radice: Path) -> list:
+    """I progetti della radice e quelli dentro le sezioni."""
+    trovati = elenca_progetti(radice)
+    for s in elenca_sezioni(radice):
+        trovati += elenca_progetti(s)
+    return trovati
+
+
+def colore_sezione(d: Path) -> str:
+    """Colore scelto per la sezione (sezione.json); se manca ne esce uno sempre uguale per quel nome."""
+    try:
+        c = json.loads((Path(d) / SEZIONE_FILE).read_text(encoding="utf-8")).get("colore")
+        if isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c):
+            return c.lower()
+    except Exception:
+        pass
+    return COLORI_SEZIONE[sum(ord(ch) for ch in Path(d).name) % len(COLORI_SEZIONE)]
+
+
+def salva_colore_sezione(d: Path, colore: str) -> None:
+    try:
+        scrivi_json_atomico(Path(d) / SEZIONE_FILE, {"colore": colore})
+    except OSError:
+        _log.exception("Impossibile salvare il colore della sezione")
+
+
+def crea_sezione(radice: Path, nome: str, colore: str | None = None) -> Path:
+    n, errore = nome_sezione_valido(nome)
+    if errore:
+        raise ValueError(errore)
+    d = Path(radice) / n
+    if d.exists():
+        raise ValueError("Esiste già una cartella con questo nome.")
+    d.mkdir(parents=True)
+    salva_colore_sezione(d, colore or COLORI_SEZIONE[len(elenca_sezioni(radice)) % len(COLORI_SEZIONE)])
+    return d
+
+
+def modifica_sezione(d: Path, nuovo_nome: str, colore: str | None = None) -> Path:
+    """Cambia nome e/o colore. Restituisce la cartella (col nome nuovo)."""
+    d = Path(d)
+    n, errore = nome_sezione_valido(nuovo_nome)
+    if errore:
+        raise ValueError(errore)
+    dest = d.with_name(n)
+    if dest.name != d.name:
+        if dest.exists() and dest.name.lower() != d.name.lower():  # (cambiare solo le maiuscole è permesso)
+            raise ValueError("Esiste già una cartella con questo nome.")
+        os.rename(d, dest)
+    if colore:
+        salva_colore_sezione(dest, colore)
+    return dest
+
+
+def elimina_sezione_vuota(d: Path) -> None:
+    """Toglie una sezione solo se dentro non c'è niente (a parte il colore): le registrazioni non si perdono."""
+    d = Path(d)
+    if any(f.name != SEZIONE_FILE for f in d.iterdir()):
+        raise ValueError("La sezione non è vuota: sposta prima le registrazioni.")
+    try:
+        (d / SEZIONE_FILE).unlink()
+    except OSError:
+        pass
+    d.rmdir()
+
+
+def nome_sezione_di(cartella: Path, radice: Path) -> str:
+    """Nome della sezione che contiene il progetto; vuoto se sta direttamente nella cartella dei progetti."""
+    c, r = Path(cartella), Path(radice)
+    return c.parent.name if c.parent != r and c.parent.parent == r else ""
+
+
+def segna_sezione(cartella: Path, sezione: str) -> None:
+    """Scrive in passi.json da quale sezione viene un progetto (serve al backup per rimetterlo al suo posto)."""
+    try:
+        f = Path(cartella) / "passi.json"
+        dati = json.loads(f.read_text(encoding="utf-8"))
+        dati["sezione"] = sezione
+        scrivi_json_atomico(f, dati)
+    except Exception:
+        _log.exception("Impossibile annotare la sezione nel backup")
+
+
+def sposta_progetto(d: Path, radice: Path, sezione: str = "") -> Path:
+    """Sposta la cartella intera del progetto in una sezione ('' = fuori da ogni sezione). I percorsi dentro la
+    pagina HTML sono relativi, quindi continuano a funzionare."""
+    d, radice = Path(d), Path(radice)
+    if sezione and (Path(sezione).name != sezione or sezione in (".", "..")):
+        raise ValueError("sezione non valida")
+    arrivo = radice / sezione if sezione else radice
+    arrivo.mkdir(parents=True, exist_ok=True)
+    if arrivo == d.parent:
+        return d
+    dest = unique_path(arrivo / d.name)
+    try:
+        os.rename(d, dest)
+    except OSError:  # per esempio un file aperto: copio e poi tolgo l'originale
+        shutil.copytree(d, dest)
+        shutil.rmtree(d, ignore_errors=True)
+    try:
+        os.utime(dest, None)
+    except OSError:
+        pass
+    return dest
+
+
+def riassunto_progetto(d: Path):
+    """(numero di passi, data di creazione) letti da passi.json, per le liste."""
+    try:
+        dati = json.loads((Path(d) / "passi.json").read_text(encoding="utf-8"))
+        return (sum(1 for st in dati.get("passi", []) if st.get("tipo") != "ripresa"), str(dati.get("creato") or ""))
+    except Exception:
+        return 0, ""
+
+
 # ---- cartella «backup cancellati»: niente si perde subito, ma ha un limite ----
 CARTELLA_BACKUP = "backup cancellati"
 BACKUP_MASSIMO = 10
@@ -419,14 +577,15 @@ def _voce_backup(d: Path) -> dict:
             quando = datetime.datetime.fromtimestamp(d.stat().st_mtime)
         except OSError:
             quando = datetime.datetime.now()
-    titolo, passi = "", 0
+    titolo, passi, sezione = "", 0, ""
     try:
         dati = json.loads((d / "passi.json").read_text(encoding="utf-8"))
         titolo = str(dati.get("titolo") or "")
         passi = sum(1 for st in dati.get("passi", []) if st.get("tipo") != "ripresa")
+        sezione = str(dati.get("sezione") or "")
     except Exception:
         pass
-    return {"cartella": d.name, "progetto": nome, "titolo": titolo or nome, "motivo": motivo,
+    return {"cartella": d.name, "progetto": nome, "titolo": titolo or nome, "motivo": motivo, "sezione": sezione,
             "data": quando.isoformat(timespec="seconds"), "passi": passi, "byte": dimensione_cartella(d)}
 
 
@@ -504,8 +663,10 @@ def ripristina_backup(bk: Path, nome: str, radice: Path) -> Path:
     parziale = voce.get("motivo") == "ripresa-annullata"
     if parziale:
         base += "_ripresa"
-    Path(radice).mkdir(parents=True, exist_ok=True)
-    dest = unique_path(Path(radice) / base)
+    sezione = nome_sezione_valido(voce.get("sezione") or "")[0]  # torna nella sua sezione (se l'hanno tolta, la ricreo)
+    arrivo = Path(radice) / sezione if sezione else Path(radice)
+    arrivo.mkdir(parents=True, exist_ok=True)
+    dest = unique_path(arrivo / base)
     try:
         os.rename(src, dest)
     except OSError:
@@ -514,6 +675,7 @@ def ripristina_backup(bk: Path, nome: str, radice: Path) -> Path:
     try:
         dati = json.loads((dest / "passi.json").read_text(encoding="utf-8"))
         dati["progetto"] = dest.name
+        dati.pop("sezione", None)  # la sezione è dove sta la cartella, non un dato da tenere
         if parziale:
             dati["titolo"] = f"{dati.get('titolo') or dest.name} (passi di una ripresa annullata)"
         scrivi_json_atomico(dest / "passi.json", dati)
@@ -547,6 +709,9 @@ def sposta_in_backup(cartella: Path, radice: Path, motivo: str, massimo: int) ->
     """Sposta una cartella di progetto nel backup (mai cancellata subito)."""
     cartella = Path(cartella)
     bk, dest = destinazione_backup(radice, cartella.name, motivo)
+    sezione = nome_sezione_di(cartella, radice)
+    if sezione:
+        segna_sezione(cartella, sezione)
     try:
         os.rename(cartella, dest)
     except OSError:  # per esempio un file aperto: copio e poi tolgo l'originale
@@ -565,6 +730,9 @@ def copia_in_backup(cartella: Path, radice: Path, motivo: str, massimo: int) -> 
     cartella = Path(cartella)
     bk, dest = destinazione_backup(radice, cartella.name, motivo)
     shutil.copytree(cartella, dest)
+    sezione = nome_sezione_di(cartella, radice)
+    if sezione:
+        segna_sezione(dest, sezione)
     pota_backup(bk, massimo, tieni=dest)
     return dest
 
@@ -678,6 +846,21 @@ def modificatori_premuti():
         return {nome for nome, vks in VK_MODIFICATORI.items() if any(gk(vk) < 0 for vk in vks)}
     except Exception:
         return None
+
+
+def cursore_bloccato() -> bool:
+    """True se Windows tiene il cursore chiuso in una zona più piccola dello schermo (ClipCursor). Succede quando
+    una macchina virtuale «cattura» il mouse (senza gli strumenti della VM): da fuori la posizione del cursore non
+    è più quella che vedi dentro la VM, quindi un riquadro disegnato lì sarebbe nel punto sbagliato."""
+    try:
+        u = ctypes.windll.user32
+        r = wintypes.RECT()
+        if not u.GetClipCursor(ctypes.byref(r)):
+            return False
+        larg, alt = u.GetSystemMetrics(78), u.GetSystemMetrics(79)  # SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN
+        return larg > 0 and alt > 0 and ((r.right - r.left) < larg - 4 or (r.bottom - r.top) < alt - 4)
+    except Exception:
+        return False
 
 
 def rettangolo_programma(pid: int, margine: int = 8):
@@ -969,6 +1152,8 @@ class Registratore:
         self.ultimo_scroll = 0.0
         self.ultimo_box = None
         self.maschera_barra = False  # True se Windows non nasconde la barra: la copro io negli screenshot
+        self.sonda_barra = None      # ((x, y), ...) punti dello schermo dove la barra ha un colore tutto suo, e quel colore
+        self.barra_vista = 0         # quante volte la barra è comparsa in uno screenshot nonostante «Nascondi barra»
         self.mouse_ctl = mouse.Controller()
         self.contatore = 0
         self.creato = datetime.datetime.now().isoformat(timespec="seconds")
@@ -1040,9 +1225,12 @@ class Registratore:
             (dest / "immagini").mkdir(parents=True)
             for nome in nuovi_file:
                 shutil.move(str(self.dir / "immagini" / nome), str(dest / "immagini" / nome))
-            scrivi_json_atomico(dest / "passi.json", {
-                "progetto": self.dir.name, "titolo": self.titolo or self.dir.name, "creato": self.creato,
-                "modalita": self.nome_modo, "versione": self.versione, "passi": nuovi})
+            dati_bk = {"progetto": self.dir.name, "titolo": self.titolo or self.dir.name, "creato": self.creato,
+                       "modalita": self.nome_modo, "versione": self.versione, "passi": nuovi}
+            sezione = nome_sezione_di(self.dir, radice)
+            if sezione:
+                dati_bk["sezione"] = sezione
+            scrivi_json_atomico(dest / "passi.json", dati_bk)
             pota_backup(bk, massimo, tieni=dest)
         self.steps = json.loads(json.dumps(self.steps_prima))
         self._salva_json()
@@ -1168,7 +1356,8 @@ class Registratore:
                 self.press = None
                 return
             vm_pid = self._pid_vm(finestra_sotto_punto(x, y)) if self.vm else 0
-            self.press = (x, y, now, button, vm_pid)
+            catturato = bool(self.vm and cursore_bloccato())  # la VM ha il mouse: la posizione del cursore non vale
+            self.press = (x, y, now, button, vm_pid, catturato)
             self._flush_typing()
             nome = {Button.left: "sinistro", Button.right: "destro",
                     Button.middle: "centrale"}.get(button, "extra")
@@ -1178,12 +1367,14 @@ class Registratore:
                 self.q.put({"kind": "doppio"})
                 self.last_click = None
             else:
-                self.q.put({"kind": "click", "x": x, "y": y, "button": nome, "t": now, "vm_pid": vm_pid})
+                self.q.put({"kind": "click", "x": x, "y": y, "button": nome, "t": now, "vm_pid": vm_pid,
+                            "catturato": catturato})
                 self.last_click = (now, x, y, button)
         else:
             p, self.press = self.press, None
             if p and math.hypot(x - p[0], y - p[1]) > 25:
-                self.q.put({"kind": "drag", "x": p[0], "y": p[1], "x2": x, "y2": y, "t": p[2], "vm_pid": p[4]})
+                self.q.put({"kind": "drag", "x": p[0], "y": p[1], "x2": x, "y2": y, "t": p[2], "vm_pid": p[4],
+                            "catturato": p[5]})
 
     # ---- tastiera ----
     def _on_release(self, key):
@@ -1316,18 +1507,21 @@ class Registratore:
         if self.vm and self.cfg.get("vm_ritaglia", True):
             # Macchine virtuali: tutta la finestra del programma (barre laterali, finestre di dialogo e menu compresi)
             pid = ev.get("vm_pid", 0) if kind in ("click", "drag") else self._pid_vm(finestra_primo_piano())
+            if not pid and ev.get("catturato"):
+                pid = self._pid_vm(finestra_primo_piano())  # mouse in mano alla VM: conta la finestra in primo piano
             regione = self._regione_vm(sct, pid) if pid else None
             if regione:
                 mon = regione
 
         shot = sct.grab(mon)
+        barra_in_foto = self._barra_visibile(shot, mon)
         img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
         scala = float(self.modo.get("scala", 1.0))
         if scala < 0.999:
             img = img.resize((max(1, int(img.width * scala)), max(1, int(img.height * scala))),
                              Image.Resampling.LANCZOS)
 
-        if self.maschera_barra and any(self.own_rect):
+        if (self.maschera_barra or barra_in_foto) and any(self.own_rect):
             l, t, r_, b_ = self.own_rect
             ImageDraw.Draw(img).rectangle([(l - mon["left"]) * scala, (t - mon["top"]) * scala,
                                            (r_ - mon["left"]) * scala, (b_ - mon["top"]) * scala], fill=(22, 31, 45))
@@ -1341,13 +1535,14 @@ class Registratore:
 
         # Se dopo il clic c'e' stata una rotellina, la pagina si e' spostata:
         # il riquadro cadrebbe nel punto sbagliato, quindi non lo disegno.
-        spostata = kind in ("click", "drag") and self.ultimo_scroll > ev.get("t", 0)
+        spostata = kind in ("click", "drag") and (self.ultimo_scroll > ev.get("t", 0) or bool(ev.get("catturato")))
         box = None
+        dentro_vm = " dentro la macchina virtuale" if ev.get("catturato") else ""
 
         if kind == "click":
             az = ev["button"] if ev["button"] in AZIONI else "centrale"
             colore = AZIONI[az][1]
-            testo = f"Clic {ev['button']}"
+            testo = f"Clic {ev['button']}{dentro_vm}"
             if not spostata:
                 cx, cy = a_img(px, py)
                 d.rectangle([cx - raggio, cy - raggio, cx + raggio, cy + raggio], outline=colore, width=spessore)
@@ -1355,7 +1550,8 @@ class Registratore:
         elif kind == "drag":
             az = "drag"
             colore = AZIONI[az][1]
-            testo = "Trascinamento (dal quadratino piccolo al riquadro grande)"
+            testo = "Trascinamento (dal quadratino piccolo al riquadro grande)" if not dentro_vm else \
+                f"Trascinamento{dentro_vm}"
             if not spostata:
                 sx, sy = a_img(ev["x"], ev["y"])
                 ex, ey = a_img(ev["x2"], ev["y2"])
@@ -1402,6 +1598,31 @@ class Registratore:
         self._salva_json()
         if self.n_passi % 5 == 0:
             self.scrivi_html()
+
+    def _barra_visibile(self, shot, mon) -> bool:
+        """True se nello screenshot appena fatto si vede la barretta del registratore. Windows dovrebbe nasconderla
+        (Nascondi barra = Sì) ma con alcune schede video o programmi non lo fa: lo controllo guardando se in tre
+        punti dello schermo c'è proprio il colore della barra. In quel caso la copro io (solo in questo screenshot)."""
+        sonda = self.sonda_barra
+        if not sonda or not self.cfg.get("nascondi_barra", True) or not any(self.own_rect):
+            return False
+        try:
+            (punti, colore) = sonda
+            visti = 0
+            for (x, y) in punti:
+                dx, dy = int(x - mon["left"]), int(y - mon["top"])
+                if 0 <= dx < shot.width and 0 <= dy < shot.height:
+                    r, g, b = shot.pixel(dx, dy)
+                    if abs(r - colore[0]) <= 6 and abs(g - colore[1]) <= 6 and abs(b - colore[2]) <= 6:
+                        visti += 1
+            if visti == len(punti) and visti:
+                self.barra_vista += 1
+                if self.barra_vista == 1:
+                    _log.warning("La barra compare negli screenshot nonostante «Nascondi barra»: la copro")
+                return True
+        except Exception:
+            _log.exception("Errore nel controllo della barra negli screenshot")
+        return False
 
     def _segna_doppio(self):
         """Il secondo clic ravvicinato trasforma l'ultimo passo in «Doppio clic»:
@@ -1966,12 +2187,38 @@ async function dbScrivi(h){
   try{const db=await dbApri();await new Promise(ok=>{const t=db.transaction('cartelle','readwrite');t.objectStore('cartelle').put(h,'radice');t.oncomplete=ok;t.onerror=ok;});}
   catch(e){}
 }
+/* i progetti possono stare in una sezione: Radice/Sezione/Progetto. La sezione si ricava dal percorso della pagina. */
+function sezioneDaPercorso(){
+  try{
+    if(location.protocol==='file:'){
+      const p=decodeURIComponent(location.pathname).split('/').filter(Boolean);
+      if(p.length>=3)return p[p.length-3];
+    }
+  }catch(e){}
+  return '';
+}
+async function trovaProgetto(radice,orig){
+  const prova=async dir=>{try{return await dir.getDirectoryHandle(orig);}catch(e){return null;}};
+  const cand=sezioneDaPercorso();
+  if(cand&&cand!==radice.name){   /* la cartella scelta contiene le sezioni: entro in quella giusta */
+    try{const sez=await radice.getDirectoryHandle(cand);const src=await prova(sez);if(src)return {genitore:sez,src};}catch(e){}
+  }
+  let src=await prova(radice);    /* la cartella scelta contiene direttamente il progetto (anche se è la sezione) */
+  if(src)return {genitore:radice,src};
+  try{                            /* ultima possibilità: cerco in tutte le sezioni */
+    for await(const [n,h] of radice.entries()){
+      if(h.kind!=='directory'||n==='backup cancellati')continue;
+      src=await prova(h);if(src)return {genitore:h,src};
+    }
+  }catch(e){}
+  return null;
+}
 async function radiceCollegata(orig){
   const h=await dbLeggi();if(!h)return null;
   try{
     const o={mode:'readwrite'};
     if(await h.queryPermission(o)!=='granted'&&await h.requestPermission(o)!=='granted')return null;
-    await h.getDirectoryHandle(orig);   /* contiene davvero questo progetto? */
+    if(!await trovaProgetto(h,orig))return null;   /* contiene davvero questo progetto (anche dentro una sezione)? */
     return h;
   }catch(e){return null;}
 }
@@ -1991,7 +2238,7 @@ function figure(){
   '<g class="sv-l" transform="translate(150 114)">'+FOLDER+'</g><text class="sv-t" x="178" y="123" style="font-size:12px;fill:var(--a2)">'+corto+'<title>'+nomeEsc+'</title></text>'+
   '<text class="sv-m" x="178" y="136">non questa</text>'+
   '<g class="sv-l" transform="translate(150 152)"><path d="M3 0h8l5 5v11H3z"/></g><text class="sv-m" x="174" y="164">index.html</text>'+
-  '</svg><figcaption><b>1.</b> Scegli la cartella che <b>contiene</b> il progetto <b class="gu-n">«'+nomeEsc+'»</b>, non il progetto stesso.</figcaption></figure>',
+  '</svg><figcaption><b>1.</b> Scegli la cartella che <b>contiene</b> il progetto <b class="gu-n">«'+nomeEsc+'»</b>, non il progetto stesso (va bene anche la cartella con tutte le sezioni).</figcaption></figure>',
   '<figure><svg viewBox="5 22 210 165" role="img" aria-label="Premi Seleziona cartella">'+
   '<rect class="sv-w" x="12" y="30" width="196" height="146" rx="12"/>'+
   '<text class="sv-t" x="26" y="53">Seleziona cartella</text><line class="sv-l" x1="22" y1="62" x2="198" y2="62" opacity=".5"/>'+
@@ -2081,17 +2328,17 @@ async function salva(){
   }
   }
   occupato=true;aggiorna();
-  let creata='';   /* se qualcosa va storto a metà, tolgo la copia incompleta: niente cartelle a metà in giro */
+  let creata='',genitore=null;   /* se qualcosa va storto a metà, tolgo la copia incompleta: niente cartelle a metà in giro */
   try{
     const orig=nomeCartella();
-    let src;
-    try{src=await radice.getDirectoryHandle(orig);}
-    catch(e){throw new Error('scegli la cartella che CONTIENE «'+orig+'», non il progetto stesso');}
+    const trovato=await trovaProgetto(radice,orig);
+    if(!trovato)throw new Error('scegli la cartella che CONTIENE «'+orig+'» (la cartella dei progetti o la sua sezione), non il progetto stesso');
+    const src=trovato.src;genitore=trovato.genitore;
     dbScrivi(radice);   /* la ricordo: la prossima volta non serve sceglierla di nuovo */
     const radiceNome=orig.replace(/_modificato(_\d+)?$/,'')+'_modificato';
     let nome=radiceNome,k=2;
-    while(await esiste(radice,nome))nome=radiceNome+'_'+(k++);
-    const dest=await radice.getDirectoryHandle(nome,{create:true});
+    while(await esiste(genitore,nome))nome=radiceNome+'_'+(k++);
+    const dest=await genitore.getDirectoryHandle(nome,{create:true});
     creata=nome;
 
     const sorg=await src.getDirectoryHandle('immagini');
@@ -2126,7 +2373,7 @@ async function salva(){
     avviso('✓ Creata la cartella «'+nome+'». L\'originale non è cambiato.',10000);
   }catch(e){
     occupato=false;
-    if(creata){try{await radice.removeEntry(creata,{recursive:true});}catch(_){}}
+    if(creata&&genitore){try{await genitore.removeEntry(creata,{recursive:true});}catch(_){}}
     avviso('Non sono riuscito a salvare: '+e.message,12000);
   }
 }
@@ -2667,7 +2914,7 @@ def crea_report(cfg: dict, barra_nascosta=None) -> Path:
         righe.append(f"Monitor: errore nel leggerli ({e!r})")
     stato = {None: "non verificato", True: "sì", False: "no (non supportato o fallito)"}[barra_nascosta]
     righe.append(f"Barra nascosta dagli screenshot: {stato}")
-    sicuro = {k: v for k, v in cfg.items() if k != "cartella_radice"}
+    sicuro = {k: v for k, v in cfg.items() if k not in ("cartella_radice", "sezione_corrente")}
     righe += ["", "IMPOSTAZIONI (senza percorsi)", json.dumps(sicuro, ensure_ascii=False, indent=2), "",
               "ULTIME RIGHE DEL LOG"]
     try:
@@ -2736,6 +2983,8 @@ def img_sfondo(w: int, h: int, t: dict) -> Image.Image:
 
 def _capa_rr(w: int, h: int, r: int, fill=None, outline=None, ancho=1) -> Image.Image:
     capa = Image.new("RGBA", (w * SS, h * SS), (0, 0, 0, 0))
+    if fill is None and not outline:  # senza colori Pillow disegnerebbe comunque un contorno bianco
+        return capa.resize((w, h), Image.Resampling.LANCZOS)
     kw = {"width": ancho * SS} if outline else {}
     ImageDraw.Draw(capa).rounded_rectangle([0, 0, w * SS - 1, h * SS - 1], radius=r * SS,
                                            fill=fill, outline=outline, **kw)
@@ -2791,6 +3040,54 @@ def icona_pil(dim: int) -> Image.Image:
         mask = _capa_rr(512, 512, 112, fill=(255, 255, 255, 255)).getchannel("A")
         im.putalpha(ImageChops.multiply(im.getchannel("A"), mask))
     return im.resize((dim, dim), Image.Resampling.LANCZOS)
+
+
+def icona_nav(nome: str, dim: int, colore) -> Image.Image:
+    """Icone a tratto della barra laterale (home, sezioni, impostazioni), disegnate con Pillow."""
+    S = 8
+    n = dim * S
+    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    u = n / 24.0
+    sp = max(2, int(round(1.9 * u)))
+    col = tuple(colore[:3]) + (255,)
+
+    def P(*pts):
+        return [(x * u, y * u) for x, y in pts]
+
+    if nome == "home":
+        d.line(P((3, 11.5), (12, 3.5), (21, 11.5)), fill=col, width=sp, joint="curve")
+        d.line(P((5.5, 10), (5.5, 20.5), (18.5, 20.5), (18.5, 10)), fill=col, width=sp, joint="curve")
+        d.line(P((10, 20.5), (10, 14.5), (14, 14.5), (14, 20.5)), fill=col, width=sp, joint="curve")
+    elif nome == "sezioni":
+        d.line(P((3, 5.5), (9.5, 5.5), (11.5, 8.5), (21, 8.5), (21, 19.5), (3, 19.5), (3, 5.5)),
+               fill=col, width=sp, joint="curve")
+    else:  # impostazioni: ingranaggio
+        cx = cy = 12 * u
+        for k in range(8):
+            a = k * math.pi / 4
+            d.line([(cx + math.cos(a) * 7 * u, cy + math.sin(a) * 7 * u),
+                    (cx + math.cos(a) * 10.4 * u, cy + math.sin(a) * 10.4 * u)], fill=col, width=int(3.6 * u))
+        d.ellipse([cx - 7.4 * u, cy - 7.4 * u, cx + 7.4 * u, cy + 7.4 * u], fill=col)
+        d.ellipse([cx - 3.6 * u, cy - 3.6 * u, cx + 3.6 * u, cy + 3.6 * u], fill=(0, 0, 0, 0))
+    return im.resize((dim, dim), Image.Resampling.LANCZOS)
+
+
+def icona_cartella_piena(w: int, h: int, colore) -> Image.Image:
+    """Cartella piena e colorata (la scheda di una sezione)."""
+    S = 6
+    im = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    scura = _mix(tuple(colore[:3]), (0, 0, 0), .22) + (255,)
+    r = int(h * S * .16)
+    d.rounded_rectangle([0, 0, int(w * S * .46), int(h * S * .52)], radius=r, fill=scura)
+    d.rounded_rectangle([0, int(h * S * .16), w * S - 1, h * S - 1], radius=r, fill=tuple(colore[:3]) + (255,))
+    luce = Image.new("RGBA", im.size, (255, 255, 255, 0))
+    ImageDraw.Draw(luce).rounded_rectangle([0, int(h * S * .16), w * S - 1, int(h * S * .5)], radius=r,
+                                           fill=(255, 255, 255, 38))
+    luce.putalpha(ImageChops.multiply(luce.getchannel("A"), im.getchannel("A")))
+    im.alpha_composite(luce)
+    return im.resize((w, h), Image.Resampling.LANCZOS)
 
 
 # --------------------------------------------------------------------------
@@ -2911,7 +3208,7 @@ class App:
         if not self.cfg.get("cartella_radice"):
             self.cfg["cartella_radice"] = str(Path.home() / "Documents" / "Registratore Azioni")
             salva_config(self.cfg)
-        if self._prima_volta and (self.cfg.get("benvenuto_visto") or elenca_progetti(Path(self.cfg["cartella_radice"]))):
+        if self._prima_volta and (self.cfg.get("benvenuto_visto") or tutti_i_progetti(Path(self.cfg["cartella_radice"]))):
             self._prima_volta = False  # config persa ma progetti già presenti (o benvenuto già visto): non è la prima volta
 
         self.root = tk.Tk()
@@ -2983,14 +3280,14 @@ class App:
             self._barra_att.rilascia()
             self._barra_att = None
 
-    def _lista(self, y, h):
+    def _lista(self, y, h, x=40, w=280):
         """Lista con la barra del tema a destra (dentro il riquadro che sta nello sfondo)."""
         c = self.c
         lb = tk.Listbox(self.cv, font=FONT, bg=c["campo"], fg=c["fg"], relief="flat", bd=0, highlightthickness=0,
                         selectbackground=c["acc2"], selectforeground="#ffffff", activestyle="none",
                         exportselection=False)
-        self.cv.create_window(self._px(40), self._px(y), window=lb, anchor="nw", width=self._px(280), height=self._px(h))
-        barra = BarraTema(self, 333, y + 6, h - 12, lb.yview_moveto)
+        self.cv.create_window(self._px(x), self._px(y), window=lb, anchor="nw", width=self._px(w), height=self._px(h))
+        barra = BarraTema(self, x + w + 13, y + 6, h - 12, lb.yview_moveto)
         lb.config(yscrollcommand=barra.imposta)
         self._widgets.append(lb)
         return lb
@@ -3219,85 +3516,158 @@ class App:
         seleziona(selezionata)
         return seleziona
 
-    def _intestazione(self, titolo, sotto=None):
+    def _intestazione(self, titolo, sotto=None, x=34):
         """Logo arrotondato + titolo, in alto."""
         logo = self._foto(icona_pil(self._px(40)))
-        self.cv.create_image(self._px(34), self._px(26), image=logo, anchor="nw")
-        self._testo(84, 37 if sotto else 46, titolo, FONT_T, anchor="w")
+        self.cv.create_image(self._px(x), self._px(26), image=logo, anchor="nw")
+        self._testo(x + 50, 37 if sotto else 46, titolo, FONT_T, anchor="w")
         if sotto:
-            self._testo(84, 58, sotto, FONT_S, self.c["mut"], anchor="w")
+            self._testo(x + 50, 58, sotto, FONT_S, self.c["mut"], anchor="w")
 
     def _msg(self, testo, ok=True):
         """Messaggio nella finestra (al posto dei popup)."""
         testo = self._corto(testo)
         if self.scena == "avvio":
-            servono = max(1, self._righe_testo(testo, 312))
+            servono = max(1, self._righe_testo(testo, CW))
             if servono > self._righe_msg:  # il messaggio non ci sta: ricostruisco la schermata piu' alta
                 self._scena_avvio(msg=testo, ok=ok)
                 return
-        if getattr(self, "t_msg", None) and self.scena in ("avvio", "progetti", "backup"):
+        if getattr(self, "t_msg", None) and self.scena in ("avvio", "progetti", "backup", "sezioni", "scegli",
+                                                           "sezione_nome"):
             self.cv.itemconfig(self.t_msg, text=testo, fill=self.c["ok"] if ok else self.c["err"])
+
+    # ---- barra laterale (Home · Sezioni · Impostazioni) ----
+    def _radice(self) -> Path:
+        return Path(self.cfg.get("cartella_radice", ""))
+
+    def _sezione_corrente(self) -> str:
+        """Sezione scelta nella Home; vuoto se non ce n'è una o se la cartella non esiste più."""
+        nome = str(self.cfg.get("sezione_corrente") or "")
+        if nome and nome_sezione_valido(nome)[0] == nome and (self._radice() / nome).is_dir():
+            return nome
+        return ""
+
+    def _pannello_laterale(self):
+        """Sfondo della barra laterale (da chiamare prima di _sfondo_pronto)."""
+        self._rr(0, 0, LARG_LATERALE, self.h, 0, self.c["card"])
+
+    def _navigazione(self, attiva):
+        """Logo, le tre voci (Home, Sezioni, Impostazioni) e in basso Guida e Segnala. Resta ferma anche quando
+        il contenuto scorre."""
+        c = self.c
+        px = self._px
+        prima = len(self.cv.find_all())
+        self.cv.create_line(px(LARG_LATERALE), 0, px(LARG_LATERALE), px(self.h), fill=c["linea"])
+        logo = self._foto(icona_pil(px(34)))
+        self.cv.create_image(px(20), px(20), image=logo, anchor="nw")
+        self._testo(62, 21, "Registratore", FONT_SB)
+        self._testo(62, 38, "azioni", FONT_S, c["mut"])
+        voci = (("home", "Home", self._scena_avvio), ("sezioni", "Sezioni", self._scena_sezioni),
+                ("impostazioni", "Impostazioni", self._scena_impostazioni))
+        W_, H_ = px(LARG_LATERALE - 24), px(40)
+        vuoto = self._foto(_capa_rr(W_, H_, px(12)))
+        passa = self._foto(_capa_rr(W_, H_, px(12), c["vetro"]))
+        attivo = self._foto(_capa_rr(W_, H_, px(12), c["vetro_hover"], c["vetro_bordo"]))
+        stecca = self._foto(img_bottone(px(4), px(18), px(2), _rgb(c["acc1"]), _rgb(c["acc2"])))
+        for i, (chiave, testo, cmd) in enumerate(voci):
+            y = 92 + i * 48
+            on = chiave == attiva
+            it = self.cv.create_image(px(12), px(y), image=attivo if on else vuoto, anchor="nw")
+            ic_n = self._foto(icona_nav(chiave, px(20), _rgb(c["fg"] if on else c["mut"])))
+            ic_h = self._foto(icona_nav(chiave, px(20), _rgb(c["fg"])))
+            ic = self.cv.create_image(px(31), px(y + 20), image=ic_n, anchor="center")
+            tx = self._testo(54, y + 20, testo, FONT_B if on else FONT, c["fg"] if on else c["mut"], anchor="w")
+            if on:
+                self.cv.create_image(px(12), px(y + 11), image=stecca, anchor="nw")
+                continue
+            self._mani((it, ic, tx),
+                       entra=lambda _e, it=it, ic=ic, tx=tx, ic_h=ic_h: (
+                           self.cv.itemconfig(it, image=passa), self.cv.itemconfig(ic, image=ic_h),
+                           self.cv.itemconfig(tx, fill=c["fg"]), self.cv.config(cursor="hand2")),
+                       esce=lambda _e, it=it, ic=ic, tx=tx, ic_n=ic_n: (
+                           self.cv.itemconfig(it, image=vuoto), self.cv.itemconfig(ic, image=ic_n),
+                           self.cv.itemconfig(tx, fill=c["mut"]), self.cv.config(cursor="")),
+                       click=lambda _e, f=cmd: f())
+        y = self.h - 86
+        for testo, cmd in (("Guida", self._guida), ("Segnala", self._segnala)):
+            self._link(26, y, testo, cmd, font=FONT_S)
+            y += 22
+        self._testo(26, self.h - 34, f"v{VERSION}", FONT_S, c["mut"])
+        for i in self.cv.find_all()[prima:]:
+            self.cv.addtag_withtag("fisso", i)
 
     # ---- schermata iniziale ----
     def _scena_avvio(self, pos=None, msg=None, ok=True):
         c = self.c
         msg = self._corto(msg) if msg else msg
-        righe = max(1, self._righe_testo(msg, 312)) if msg else 1
+        righe = max(1, self._righe_testo(msg, CW)) if msg else 1
         self._righe_msg = righe
         vm_on = bool(self.cfg.get("modalita_vm", False))  # attivata in Impostazioni: compare la riga «Macchine virtuali»
-        dv = 58 if vm_on else 0
-        y_msg = 462 + dv
-        self._scena("avvio", 380, y_msg + 14 * righe + 72, pos)
+        sezioni = elenca_sezioni(self._radice())          # se non ce n'è nessuna, il campo «Sezione» non si vede
+        riga2 = bool(sezioni) or vm_on
+        dv = 76 if riga2 else 0
+        y_msg = 356 + dv
+        self._scena("avvio", LARG_PAG, max(440, y_msg + 14 * righe + 50), pos)
         self.root.title(APP)
         self.root.attributes("-topmost", False)
         nascondi_da_cattura(hwnd_finestra(self.root), False)  # la finestra normale puo' essere catturata
 
-        self._campo_bg(34, 114, 312, 42)
+        self._pannello_laterale()
+        self._campo_bg(CX, 120, CW, 42)
         self._sfondo_pronto()
+        self._navigazione("home")
 
-        self._intestazione("Registratore azioni", "Un passo, uno screenshot")
-        self._etichetta(34, 94, "Nome del progetto")
-        e = self._entry(34, 114, 312, 42, self.var_nome)
+        self._intestazione("Registratore azioni", "Un passo, uno screenshot", x=CX)
+        self._etichetta(CX, 100, "Nome del progetto")
+        e = self._entry(CX, 120, CW, 42, self.var_nome)
         e.focus_set()
 
-        self._etichetta(34, 174, "Qualità")
-        self._aiuto(337, 181, "qualita")
+        # prima riga: qualità a sinistra, cosa registrare a destra
+        self._etichetta(CX, 182, "Qualità")
+        self._aiuto(CX + 262, 189, "qualita")
         corrente = self.cfg["modalita_corrente"]
         attive = modalita_attive(self.cfg)
         self.var_modo = corrente if corrente in attive else ("MozJPEG" if "MozJPEG" in attive else "Normale")
-        self._sel_pill = self._pillole(34, 196, list(attive), self.var_modo, self._sel_modo, w=96 if len(attive) <= 3 else 72)
+        poche = len(attive) <= 3
+        self._sel_pill = self._pillole(CX, 204, list(attive), self.var_modo, self._sel_modo,
+                                       w=96 if poche else 62, gap=8 if poche else 4)
         self._sel_modo(self.var_modo, salva=False)
 
-        self._etichetta(34, 244, "Cosa registrare")
-        testo_app = (descrizione_filtro(self.filtro_app["modo"], self.filtro_app["app"]) or "Tutto lo schermo") + "   ›"
-        self._bottone(34, 264, 312, 36, testo_app, self._scena_app, font=FONT)
+        larg_b = CW - COL_B
+        self._etichetta(CX + COL_B, 182, "Cosa registrare")
+        self._aiuto(CX + CW - 9, 189, "programma")
+        testo_app = descrizione_filtro(self.filtro_app["modo"], self.filtro_app["app"]) or "Tutto lo schermo"
+        self._bottone(CX + COL_B, 204, larg_b, 36, self._ellissi(testo_app, larg_b - 48, FONT) + "   ›",
+                      self._scena_app, font=FONT)
 
+        # seconda riga (solo se serve): sezione e macchine virtuali
+        colonne = [CX, CX + COL_B]
+        if sezioni:
+            x0 = colonne.pop(0)
+            self._etichetta(x0, 258, "Sezione")
+            self._aiuto(x0 + 262, 265, "sezioni")
+            nome_s = self._sezione_corrente() or "Nessuna"
+            self._bottone(x0, 280, 270, 36, self._ellissi(nome_s, 222, FONT) + "   ›",
+                          lambda: self._scena_scegli_sezione("home"), font=FONT)
         if vm_on:
-            self._etichetta(34, 312, "Macchine virtuali")
-            self._aiuto(337, 319, "macchine-virtuali")
-            self._sel_vm = self._pillole(34, 332, ["No", "Sì"], "Sì" if self.cfg.get("vm_attiva") else "No",
+            xv = colonne.pop(0)
+            self._etichetta(xv, 258, "Macchine virtuali")
+            self._aiuto(xv + (262 if xv == CX else larg_b - 9), 265, "macchine-virtuali")
+            self._sel_vm = self._pillole(xv, 280, ["No", "Sì"], "Sì" if self.cfg.get("vm_attiva") else "No",
                                          self._imposta_vm_attiva, w=96, h=30)
 
-        self._bottone(34, 318 + dv, 312, 48, "Avvia registrazione", self._avvia, primario=True)
-        self._bottone(34, 374 + dv, 312, 36, "Apri un progetto", self._scena_progetti, font=FONT)
+        self._bottone(CX, 252 + dv, CW, 50, "Avvia registrazione", self._avvia, primario=True)
         pausa = str(self.cfg.get("tasto_pausa", "f10")).upper()
         fine = str(self.cfg.get("tasto_fine", "f9")).upper()
-        self._testo(190, 424 + dv, f"{pausa} pausa   ·   {fine} fine", FONT_S, c["mut"], anchor="n")
+        self._testo(CX + CW / 2, 316 + dv, f"{pausa} pausa   ·   {fine} fine", FONT_S, c["mut"], anchor="n")
         if not self.cfg.get("registra_testo_digitato", True):
             # promemoria: finche' e' spento, nei passi ci sono solo pallini. Un clic porta alle Impostazioni.
-            avv = self._testo(190, 442 + dv, "Testo digitato spento: nei passi solo pallini", FONT_S, c["err"], anchor="n")
+            avv = self._testo(CX + CW / 2, 334 + dv, "Testo digitato spento: nei passi solo pallini", FONT_S, c["err"],
+                              anchor="n")
             self._mani((avv,), click=lambda _e: self._scena_impostazioni(),
                        entra=lambda _e: self.cv.config(cursor="hand2"), esce=lambda _e: self.cv.config(cursor=""))
 
-        self.t_msg = self._testo(34, y_msg, "", FONT_S, c["ok"], width=312)
-        y_linea = y_msg + 14 * righe + 20
-        self.cv.create_line(self._px(34), self._px(y_linea), self._px(346), self._px(y_linea), fill=c["linea"])
-        x = 34
-        for testo, cmd in (("Impostazioni", self._scena_impostazioni), ("Guida", self._guida),
-                           ("Segnala", self._segnala)):
-            self._link(x, y_linea + 12, testo, cmd)
-            x += tkfont.Font(font=FONT_S).measure(testo) / self.k + 18
-        self._testo(346, y_linea + 12, f"v{VERSION}", FONT_S, c["mut"], anchor="ne")
+        self.t_msg = self._testo(CX, y_msg, "", FONT_S, c["ok"], width=CW)
         if msg:
             self._msg(msg, ok)
         self.root.bind("<Return>", lambda _e: self._avvia())
@@ -3436,7 +3806,7 @@ class App:
     def _scena_impostazioni(self):
         c = self.c
         era_qui = self.scena == "impostazioni"
-        W_, X0, X1 = 440, 54, 386          # larghezza finestra, margini interni del riquadro
+        W_, X0, X1 = LARG_PAG, CX + 20, CX + CW - 20   # larghezza finestra, margini interni del riquadro
         dig_on = bool(self.cfg.get("registra_testo_digitato", True))
         if not era_qui:
             self._dig_conf = False
@@ -3446,7 +3816,7 @@ class App:
         righe_av = self._righe_testo(avviso, X1 - X0) if conf else 0
         altezze = (80, 62, 62, 42 + 15 * righe_av + 58 if conf else 62, 62, 86, 62, 62, 62)
         tot = 96 + sum(altezze) + 36
-        vis = min(tot, max(400, int(self.root.winfo_screenheight() / self.k) - 130))  # lascia posto a barra del titolo e Start
+        vis = min(tot, max(440, int(self.root.winfo_screenheight() / self.k) - 130))  # lascia posto a barra del titolo e Start
         self._scena("impostazioni", W_, vis)
         self.root.title(f"Impostazioni · {APP}")
 
@@ -3454,18 +3824,19 @@ class App:
         ys = [96]
         for h in altezze:
             ys.append(ys[-1] + h)
-        self._rr(34, ys[0], W_ - 34, ys[-1], 18, c["card"], c["card_bordo"])
+        self._pannello_laterale()
+        self._rr(CX, ys[0], W_ - 34, ys[-1], 18, c["card"], c["card_bordo"])
         self._sfondo_pronto()
+        self._navigazione("impostazioni")
 
-        self._link(34, 24, "‹  Indietro", self._scena_avvio, font=FONT)
         self._aiuto(W_ - 43, 31, "impostazioni")
-        self._testo(34, 58, "Impostazioni", FONT_T)
+        self._testo(CX, 46, "Impostazioni", FONT_T)
         for y in ys[1:-1]:
             self.cv.create_line(self._px(X0), self._px(y), self._px(X1), self._px(y), fill=c["linea"])
 
         # cartella dei progetti (il percorso lungo si accorcia in mezzo)
         self._testo(X0, ys[0] + 16, "Cartella dei progetti", FONT)
-        self.t_root = self._testo(X0, ys[0] + 46, self._ellissi(self.cfg.get("cartella_radice", ""), 240),
+        self.t_root = self._testo(X0, ys[0] + 46, self._ellissi(self.cfg.get("cartella_radice", ""), 330),
                                   FONT_S, c["mut"])
         self._bottone(X1 - 84, ys[0] + 24, 84, 32, "Cambia…", self._scegli_root, font=FONT)
 
@@ -3530,8 +3901,9 @@ class App:
             self._imp_y = 0
             return
         ids = self.cv.find_all()
-        for i in ids[1:]:  # il primo è lo sfondo, che resta fermo
-            self.cv.addtag_withtag("scorri", i)
+        for i in ids[1:]:  # il primo è lo sfondo, che resta fermo; la barra laterale ("fisso") resta ferma anche lei
+            if "fisso" not in self.cv.gettags(i):
+                self.cv.addtag_withtag("scorri", i)
         tot_px, vis_px = self._px(tot), self._px(vis)
         massimo = tot_px - vis_px
         stato = {"y": 0}
@@ -3829,7 +4201,7 @@ class App:
         if d:
             self.cfg["cartella_radice"] = str(Path(d))
             salva_config(self.cfg)
-            self.cv.itemconfig(self.t_root, text=self._ellissi(self.cfg["cartella_radice"], 240))
+            self.cv.itemconfig(self.t_root, text=self._ellissi(self.cfg["cartella_radice"], 330))
 
     # ---- guida (si apre nel browser; F1 solo prima della registrazione) ----
     def _guida(self, _e=None, ancora: str = ""):
@@ -3841,41 +4213,333 @@ class App:
             except Exception:
                 pass
 
-    # ---- apri un progetto (la modifica si fa dalla pagina HTML) ----
-    def _scena_progetti(self):
+    # ---- sezioni: le schede (cartelle vere su disco) ----
+    def _scena_sezioni(self, msg=None, ok=True):
         c = self.c
-        self._scena("progetti", 380, 504)
-        self.root.title(f"Apri un progetto · {APP}")
-        self._campo_bg(34, 126, 312, 190)
+        radice = self._radice()
+        schede = [(d.name, d.name, conta_progetti(d), colore_sezione(d)) for d in elenca_sezioni(radice)]
+        sciolti = conta_progetti(radice)
+        if sciolti:  # i progetti che stanno fuori da ogni sezione (anche quelli di prima) non si perdono
+            schede.insert(0, ("", "Senza sezione", sciolti, "#94a3b8"))
+        n_schede = len(schede) + 1  # l'ultima è «Nuova sezione»
+        righe = (n_schede + 2) // 3
+        cw, ch, gap, y0 = 158, 104, 13, 108
+        y_fine = y0 + righe * (ch + gap)
+        tot = max(480, y_fine + 76)
+        vis = min(tot, max(480, int(self.root.winfo_screenheight() / self.k) - 130))
+        self._scena("sezioni", LARG_PAG, vis)
+        self.root.title(f"Sezioni · {APP}")
+        self._pannello_laterale()
         self._sfondo_pronto()
+        self._navigazione("sezioni")
 
-        self._link(34, 24, "‹  Indietro", self._scena_avvio, font=FONT)
-        self._aiuto(337, 31, "riprendere")
-        self._testo(34, 58, "Apri un progetto", FONT_T)
-        self._etichetta(34, 104, "Scegli il progetto")
+        self._testo(CX, 26, "Sezioni", FONT_T)
+        self._aiuto(CX + CW - 9, 36, "sezioni")
+        self._testo(CX, 58, "Raggruppa le registrazioni, per esempio una materia o un progetto.", FONT_S, c["mut"])
+        self._testo(CX, 84, "Scegli una sezione per aprire le sue registrazioni.", FONT_S, c["mut"])
 
-        self._progetti = elenca_progetti(Path(self.cfg.get("cartella_radice", "")))
-        lb = self._lista(132, 178)
+        W_, H_ = self._px(cw), self._px(ch)
+        n_img = self._foto(_capa_rr(W_, H_, self._px(16), c["card"], c["card_bordo"]))
+        h_img = self._foto(_capa_rr(W_, H_, self._px(16), c["vetro_hover"], _rgb(c["acc2"]) + (255,)))
+        v_n = self._foto(_capa_rr(W_, H_, self._px(16), None, c["vetro_bordo"]))
+        for i in range(n_schede):
+            x = CX + (i % 3) * (cw + gap)
+            y = y0 + (i // 3) * (ch + gap)
+            nuova = i == n_schede - 1
+            it = self.cv.create_image(self._px(x), self._px(y), image=v_n if nuova else n_img, anchor="nw")
+            if nuova:
+                cosa = [self._testo(x + cw / 2, y + 40, "+", ("Segoe UI Light", 26), c["mut"], anchor="center"),
+                        self._testo(x + cw / 2, y + 74, "Nuova sezione", FONT, c["mut"], anchor="center")]
+                cmd = lambda _e: self._scena_nome_sezione(self._scena_sezioni, self._dopo_nuova_da_sezioni)
+            else:
+                chiave, titolo, quanti, colore = schede[i]
+                icona = self._foto(icona_cartella_piena(self._px(44), self._px(36), _rgb(colore)))
+                cosa = [self.cv.create_image(self._px(x + 16), self._px(y + 16), image=icona, anchor="nw"),
+                        self._testo(x + 16, y + 62, self._ellissi(titolo, cw - 32, FONT_B), FONT_B),
+                        self._testo(x + 16, y + 82, "Vuota" if not quanti else
+                                    ("1 registrazione" if quanti == 1 else f"{quanti} registrazioni"), FONT_S, c["mut"])]
+                cmd = lambda _e, k=chiave: self._scena_sezione(k)
+            fondo = v_n if nuova else n_img
+            self._mani((it, *cosa),
+                       entra=lambda _e, it=it, nuova=nuova: (self.cv.itemconfig(it, image=h_img),
+                                                             self.cv.config(cursor="hand2")),
+                       esce=lambda _e, it=it, fondo=fondo: (self.cv.itemconfig(it, image=fondo),
+                                                            self.cv.config(cursor="")),
+                       click=cmd)
+
+        self.t_msg = self._testo(CX, y_fine + 6, "", FONT_S, c["ok"], width=CW)
+        self._link(CX, y_fine + 34, "Apri una registrazione da un'altra cartella…", self._altra_cartella)
+        if msg:
+            self._msg(msg, ok)
+        self.root.bind("<Escape>", lambda _e: self._scena_avvio())
+        self._scorri_scena(tot, vis)
+
+    def _dopo_nuova_da_sezioni(self, d: Path):
+        self._scena_sezione(d.name, msg=f"Sezione «{d.name}» creata. Ora è vuota.")
+
+    # ---- dentro una sezione: l'elenco delle registrazioni ----
+    def _scena_sezione(self, nome="", msg=None, ok=True, sel=0):
+        c = self.c
+        radice = self._radice()
+        cartella = radice / nome if nome else radice
+        if nome and not cartella.is_dir():  # nel frattempo l'hanno tolta o rinominata
+            self._scena_sezioni(msg="Quella sezione non esiste più.", ok=False)
+            return
+        self.sez_att = nome
+        self._sez_conf = False
+        self._scena("progetti", LARG_PAG, 500)
+        titolo = nome or "Senza sezione"
+        self.root.title(f"{titolo} · {APP}")
+        self._pannello_laterale()
+        self._campo_bg(CX, 118, CW, 214)
+        self._sfondo_pronto()
+        self._navigazione("sezioni")
+
+        self._link(CX, 22, "‹  Sezioni", self._scena_sezioni, font=FONT)
+        self._aiuto(CX + CW - 9, 30, "sezioni")
+        self._testo(CX, 46, self._ellissi(titolo, CW - 150, FONT_T), FONT_T)
+        self._progetti = elenca_progetti(cartella)
+        n = len(self._progetti)
+        self._etichetta(CX, 90, "1 registrazione" if n == 1 else f"{n} registrazioni")
+        if nome:  # «Modifica» ed «Elimina» (solo se è vuota) a destra, sulla riga del conteggio
+            azioni = [("Modifica", self._sezione_modifica)] + ([("Elimina", self._sezione_elimina)] if not n else [])
+            x = CX + CW
+            f = tkfont.Font(font=FONT_S)
+            for testo, cmd in reversed(azioni):
+                t = self._link(x, 90, testo, cmd, anchor="ne")
+                if testo == "Elimina":
+                    self._tx_elimina = t
+                x -= f.measure(testo) / self.k + 18
+
+        lb = self._lista(124, 202, x=CX + 6, w=469)
         for d in self._progetti:
-            lb.insert("end", d.name)
+            passi, creato = riassunto_progetto(d)
+            lb.insert("end", f"{d.name}      {passi} passi  ·  {data_breve(creato)}")
         if self._progetti:
-            lb.selection_set(0)
+            k = min(sel, n - 1)
+            lb.selection_set(k)
+            lb.see(k)
             lb.bind("<Double-Button-1>", lambda _e: self._apri_selezionato())
         else:
-            self._testo(190, 220, "Nessun progetto in questa cartella.\nUsa «Altra cartella…»", FONT_S,
-                        c["mut"], anchor="center", justify="center")
+            self._testo(CX + CW / 2, 224, "Ancora nessuna registrazione qui." if nome else
+                        "Nessun progetto fuori dalle sezioni.", FONT_S, c["mut"], anchor="center")
         self.lb = lb
-        self._bottone(34, 328, 140, 32, "Altra cartella…", self._altra_cartella, font=FONT)
-        self._bottone(190, 328, 156, 32, "Esporta file unico", self._esporta_unico_selezionato, font=FONT)
-        self._bottone(34, 372, 153, 44, "Apri", self._apri_selezionato, primario=True)
-        self._bottone(193, 372, 153, 44, "Riprendi", self._riprendi_selezionato)
-        self._testo(190, 428, "Apri: guarda  ·  Riprendi: continua a registrare", FONT_S, c["mut"], anchor="n")
-        self.t_msg = self._testo(34, 454, "", FONT_S, c["err"], width=312)
+        self._bottone(CX, 344, 160, 44, "Apri", self._apri_selezionato, primario=True)
+        self._bottone(CX + 168, 344, 160, 44, "Riprendi", self._riprendi_selezionato)
+        self._bottone(CX + 336, 344, 164, 44, "Sposta in…", self._sposta_selezionato)
+        self._bottone(CX, 396, 244, 34, "Esporta file unico", self._esporta_unico_selezionato, font=FONT)
+        self._bottone(CX + 256, 396, 244, 34, "Importa…", self._importa_progetto, font=FONT)
+        self._testo(CX + CW / 2, 440, "Apri: guarda  ·  Riprendi: continua a registrare", FONT_S, c["mut"], anchor="n")
+        self.t_msg = self._testo(CX, 462, "", FONT_S, c["err"], width=CW)
         filtro = descrizione_filtro(self.filtro_app["modo"], self.filtro_app["app"])
         if filtro:
             self.cv.itemconfig(self.t_msg, fill=c["mut"], text=f"Riprendi registrerà: {filtro[0].lower() + filtro[1:]}.")
+        if msg:
+            self._msg(msg, ok)
         self.root.bind("<Return>", lambda _e: self._apri_selezionato())
-        self.root.bind("<Escape>", lambda _e: self._scena_avvio())
+        self.root.bind("<Escape>", lambda _e: self._scena_sezioni())
+
+    def _sezione_modifica(self):
+        if self.scena != "progetti" or not self.sez_att:
+            return
+        d = self._radice() / self.sez_att
+        self._scena_nome_sezione(lambda: self._scena_sezione(self.sez_att), None, esistente=d)
+
+    def _sezione_elimina(self):
+        """Solo se è vuota. Il primo clic chiede conferma, il secondo elimina."""
+        if self.scena != "progetti" or not self.sez_att:
+            return
+        if not self._sez_conf:
+            self._sez_conf = True
+            self.cv.itemconfig(self._tx_elimina, text="Sicuro? Elimina")
+            self._msg("Si elimina la sezione vuota. Clicca di nuovo per confermare.", ok=False)
+            self.root.after(5000, self._sezione_azzera_conferma)
+            return
+        try:
+            elimina_sezione_vuota(self._radice() / self.sez_att)
+        except (ValueError, OSError) as e:
+            self._sez_conf = False
+            self._msg(f"Non riesco a eliminarla: {e}", ok=False)
+            return
+        if self.cfg.get("sezione_corrente") == self.sez_att:
+            self.cfg["sezione_corrente"] = ""
+            salva_config(self.cfg)
+        self._scena_sezioni(msg="Sezione eliminata.")
+
+    def _sezione_azzera_conferma(self):
+        if self.scena != "progetti" or not self._sez_conf:
+            return
+        self._sez_conf = False
+        try:
+            self.cv.itemconfig(self._tx_elimina, text="Elimina")
+        except tk.TclError:
+            pass
+
+    def _sposta_selezionato(self):
+        if self.scena != "progetti":
+            return
+        sel = self.lb.curselection()
+        if not sel:
+            self._msg("Scegli una registrazione dalla lista.", ok=False)
+            return
+        self._scena_scegli_sezione("sposta", self._progetti[int(sel[0])])
+
+    def _sposta_in(self, d: Path, sezione: str):
+        """Sposta la registrazione nella sezione e torna all'elenco da cui eri partito."""
+        try:
+            dest = sposta_progetto(d, self._radice(), sezione)
+        except (OSError, ValueError) as e:
+            _log.exception("Errore nello spostare il progetto")
+            self._scena_sezione(self.sez_att, msg=f"Non riesco a spostarla: {e}", ok=False)
+            return
+        a = f"«{sezione}»" if sezione else "«Senza sezione»"
+        self._scena_sezione(self.sez_att, msg=f"Spostata in {a}." if dest != d else "Era già lì.")
+
+    def _importa_progetto(self):
+        """Copia nella sezione una registrazione che sta altrove (un'altra cartella, una chiavetta…)."""
+        if self.scena != "progetti":
+            return
+        d = filedialog.askdirectory(title="Scegli la cartella della registrazione da importare", parent=self.root,
+                                    mustexist=True, initialdir=str(Path.home()))
+        if not d:
+            return
+        src = Path(d)
+        if not (src / "passi.json").is_file():
+            self._msg("In quella cartella non c'è un passi.json: scegli la cartella della registrazione.", ok=False)
+            return
+        radice = self._radice()
+        arrivo = radice / self.sez_att if self.sez_att else radice
+        try:
+            arrivo.mkdir(parents=True, exist_ok=True)
+            dest = unique_path(arrivo / src.name)
+            shutil.copytree(src, dest)
+        except (OSError, shutil.Error) as e:
+            _log.exception("Errore nell'importare il progetto")
+            self._msg(f"Non riesco a importarla: {e}", ok=False)
+            return
+        self._scena_sezione(self.sez_att, msg=f"Importata «{dest.name}».")
+
+    # ---- scegliere una sezione (per la nuova registrazione, oppure dove spostare una registrazione) ----
+    def _scena_scegli_sezione(self, modo, progetto=None):
+        c = self.c
+        radice = self._radice()
+        self._sc_modo, self._sc_prog = modo, progetto
+        voci = [("", "Nessuna sezione")] + [(d.name, d.name) for d in elenca_sezioni(radice)]
+        self._sc_voci = voci
+        attuale = nome_sezione_di(progetto, radice) if modo == "sposta" else self._sezione_corrente()
+        self._scena("scegli", LARG_PAG, 500)
+        self.root.title(f"Sezione · {APP}")
+        self._pannello_laterale()
+        self._campo_bg(CX, 118, CW, 214)
+        self._sfondo_pronto()
+        self._navigazione("home" if modo == "home" else "sezioni")
+
+        indietro = self._scena_avvio if modo == "home" else (lambda: self._scena_sezione(self.sez_att))
+        self._link(CX, 22, "‹  Indietro", indietro, font=FONT)
+        self._aiuto(CX + CW - 9, 30, "sezioni")
+        if modo == "home":
+            self._testo(CX, 46, "Scegli la sezione", FONT_T)
+            self._testo(CX, 84, "La nuova registrazione verrà salvata in questa sezione.", FONT_S, c["mut"])
+        else:
+            self._testo(CX, 46, "Sposta in…", FONT_T)
+            self._testo(CX, 84, self._ellissi(f"Dove metto «{progetto.name}»?", CW), FONT_S, c["mut"])
+        lb = self._lista(124, 202, x=CX + 6, w=469)
+        for chiave, testo in voci:
+            quanti = conta_progetti(radice / chiave if chiave else radice)
+            lb.insert("end", f"{testo}      {quanti}")
+        k = next((i for i, (chiave, _t) in enumerate(voci) if chiave == attuale), 0)
+        lb.selection_set(k)
+        lb.see(k)
+        lb.bind("<Double-Button-1>", lambda _e: self._scegli_sezione_ok())
+        self.lb_sc = lb
+        self._bottone(CX, 344, 244, 44, "Scegli" if modo == "home" else "Sposta qui", self._scegli_sezione_ok,
+                      primario=True)
+        self._bottone(CX + 256, 344, 244, 44, "+  Nuova sezione", self._scegli_nuova)
+        self.t_msg = self._testo(CX, 404, "", FONT_S, c["err"], width=CW)
+        self.root.bind("<Return>", lambda _e: self._scegli_sezione_ok())
+        self.root.bind("<Escape>", lambda _e: indietro())
+
+    def _scegli_sezione_ok(self):
+        if self.scena != "scegli":
+            return
+        sel = self.lb_sc.curselection()
+        if not sel:
+            self.cv.itemconfig(self.t_msg, text="Scegli una voce dalla lista.")
+            return
+        self._applica_sezione(self._sc_voci[int(sel[0])][0])
+
+    def _applica_sezione(self, sezione: str):
+        if self._sc_modo == "home":
+            self.cfg["sezione_corrente"] = sezione
+            salva_config(self.cfg)
+            self._scena_avvio()
+        else:
+            self._sposta_in(self._sc_prog, sezione)
+
+    def _scegli_nuova(self):
+        modo, prog = self._sc_modo, self._sc_prog
+        self._scena_nome_sezione(lambda: self._scena_scegli_sezione(modo, prog),
+                                 lambda d: self._applica_sezione(d.name))
+
+    # ---- creare o modificare una sezione (nome e colore) ----
+    def _scena_nome_sezione(self, annulla, dopo, esistente: Path | None = None):
+        c = self.c
+        self._nome_annulla, self._nome_dopo, self._nome_esist = annulla, dopo, esistente
+        self._scena("sezione_nome", LARG_PAG, 440)
+        self.root.title(f"{'Modifica sezione' if esistente else 'Nuova sezione'} · {APP}")
+        self.var_sez = tk.StringVar(master=self.root, value=esistente.name if esistente else "")
+        self._col_sez = colore_sezione(esistente) if esistente else \
+            COLORI_SEZIONE[len(elenca_sezioni(self._radice())) % len(COLORI_SEZIONE)]
+        self._pannello_laterale()
+        self._campo_bg(CX, 126, CW, 42)
+        self._sfondo_pronto()
+        self._navigazione("sezioni")
+
+        self._link(CX, 22, "‹  Indietro", annulla, font=FONT)
+        self._testo(CX, 46, "Modifica sezione" if esistente else "Nuova sezione", FONT_T)
+        self._etichetta(CX, 104, "Nome")
+        e = self._entry(CX, 126, CW, 42, self.var_sez)
+        e.focus_set()
+        if esistente:
+            e.select_range(0, "end")
+        self._etichetta(CX, 190, "Colore")
+        self._pallini = {}
+        for i, col in enumerate(COLORI_SEZIONE):
+            cx, cy, r = CX + 16 + i * 44, 236, 15
+            o = self.cv.create_oval(self._px(cx - r), self._px(cy - r), self._px(cx + r), self._px(cy + r),
+                                    fill=col, outline="", width=self._px(3))
+            self._pallini[col] = o
+            self._mani((o,), click=lambda _e, col=col: self._scegli_colore(col),
+                       entra=lambda _e: self.cv.config(cursor="hand2"), esce=lambda _e: self.cv.config(cursor=""))
+        self._scegli_colore(self._col_sez)
+        self._bottone(CX, 284, 244, 46, "Salva" if esistente else "Crea", self._sezione_conferma, primario=True)
+        self._bottone(CX + 256, 284, 244, 46, "Annulla", annulla)
+        self.t_msg = self._testo(CX, 346, "", FONT_S, c["err"], width=CW)
+        self.root.bind("<Return>", lambda _e: self._sezione_conferma())
+        self.root.bind("<Escape>", lambda _e: annulla())
+
+    def _scegli_colore(self, col):
+        self._col_sez = col
+        for k, o in self._pallini.items():
+            self.cv.itemconfig(o, outline=self.c["fg"] if k == col else "")
+
+    def _sezione_conferma(self):
+        if self.scena != "sezione_nome":
+            return
+        try:
+            if self._nome_esist is not None:
+                vecchio = self._nome_esist.name
+                d = modifica_sezione(self._nome_esist, self.var_sez.get(), self._col_sez)
+                if self.cfg.get("sezione_corrente") == vecchio:
+                    self.cfg["sezione_corrente"] = d.name
+                    salva_config(self.cfg)
+                self._scena_sezione(d.name, msg="Sezione aggiornata.")
+                return
+            d = crea_sezione(self._radice(), self.var_sez.get(), self._col_sez)
+        except (ValueError, OSError) as e:
+            self.cv.itemconfig(self.t_msg, text=str(e) if isinstance(e, ValueError) else f"Non riesco: {e}")
+            return
+        self._nome_dopo(d)
 
     def _altra_cartella(self):
         d = filedialog.askdirectory(title="Scegli la cartella del progetto", parent=self.root,
@@ -3893,7 +4557,7 @@ class App:
             return
         sel = self.lb.curselection()
         if not sel:
-            self._msg("Scegli un progetto dalla lista.", ok=False)
+            self._msg("Scegli una registrazione dalla lista.", ok=False)
             return
         self._apri_progetto(self._progetti[int(sel[0])])
 
@@ -3910,7 +4574,10 @@ class App:
         except Exception as e:
             self._msg(f"Non riesco ad aprire la pagina: {e}", ok=False)
             return
-        self._scena_avvio(msg=f"Aperto «{d.name}».")
+        if self.scena == "progetti":
+            self._msg(f"Aperto «{d.name}».")
+        else:
+            self._scena_sezioni(msg=f"Aperto «{d.name}».")
 
     def _esporta_unico_selezionato(self):
         """Crea un solo file HTML con le immagini dentro, accanto alla cartella del progetto."""
@@ -3918,7 +4585,7 @@ class App:
             return
         sel = self.lb.curselection()
         if not sel:
-            self._msg("Scegli un progetto dalla lista.", ok=False)
+            self._msg("Scegli una registrazione dalla lista.", ok=False)
             return
         d = self._progetti[int(sel[0])]
         # dove salvarlo lo scegli tu; dentro ci va solo il progetto selezionato
@@ -3946,7 +4613,7 @@ class App:
             return
         sel = self.lb.curselection()
         if not sel:
-            self._msg("Scegli un progetto dalla lista.", ok=False)
+            self._msg("Scegli una registrazione dalla lista.", ok=False)
             return
         self._riprendi_progetto(self._progetti[int(sel[0])])
 
@@ -3989,9 +4656,11 @@ class App:
             self._msg("Scrivi un nome per il progetto.", ok=False)
             return
         try:
-            radice = Path(self.cfg["cartella_radice"])
-            radice.mkdir(parents=True, exist_ok=True)
-            cartella = unique_path(radice / nome)  # mai su una cartella già esistente
+            radice = self._radice()
+            sez = self._sezione_corrente()
+            padre = radice / sez if sez else radice
+            padre.mkdir(parents=True, exist_ok=True)
+            cartella = unique_path(padre / nome)  # mai su una cartella già esistente
             cartella.mkdir()
         except OSError as e:
             self._msg(f"Non riesco a creare la cartella: {e}", ok=False)
@@ -4176,6 +4845,10 @@ class App:
         try:
             l, t, r, b = rettangolo_finestra(hwnd_finestra(self.root))
             self.rec.own_rect = (l - 6, t - 6, r + 6, b + 6)
+            # tre punti sul bordo alto della barra (lì non c'è niente a parte il suo colore): servono a controllare
+            # che Windows la stia davvero nascondendo agli screenshot
+            colore = (22, 31, 45) if self.tema == "scuro" else (241, 244, 250)
+            self.rec.sonda_barra = ([(l + int((r - l) * f), t + self._px(3)) for f in (.35, .5, .65)], colore)
         except Exception:
             pass
 
@@ -4295,7 +4968,7 @@ class App:
         self.in_chiusura = True
         rec = self.rec
         nome = rec.dir.name
-        radice = rec.dir.parent
+        radice = self._radice()
         massimo = int(self.cfg.get("backup_massimo", BACKUP_MASSIMO))
         ok = True
         try:
@@ -4338,7 +5011,7 @@ class App:
             self.in_chiusura = False
             extra = ""
             try:
-                copia_in_backup(rec.dir, rec.dir.parent, "errore", int(self.cfg.get("backup_massimo", BACKUP_MASSIMO)))
+                copia_in_backup(rec.dir, self._radice(), "errore", int(self.cfg.get("backup_massimo", BACKUP_MASSIMO)))
                 extra = " Copia di sicurezza fatta."
             except Exception:
                 _log.exception("Anche la copia di sicurezza è fallita")
