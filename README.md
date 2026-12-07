@@ -11,6 +11,12 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 - Si apre da **Impostazioni → Demo interattiva → Apri**, dal pulsante ▶ in alto nella Guida e dai pulsanti «Guarda la demo» di ogni sezione della Guida.
 - Alla **prima volta** che si apre il programma compare «Sembra la tua prima volta qui» con **Guarda la demo** o **Salta**. Non torna più.
 
+## Novità della versione 2.4
+- **Sezioni**: per raggruppare le registrazioni (una materia, un progetto…). Sono **cartelle vere** dentro la cartella dei progetti (`Registratore Azioni/Sezione/Progetto`), con nome e colore a scelta; i progetti già esistenti restano in «Senza sezione». Dalla nuova **barra laterale** (Home · Sezioni · Impostazioni) si creano, si rinominano, si colorano, si eliminano (solo se vuote) e si spostano le registrazioni con **Sposta in…**; **Importa…** copia dentro una sezione una registrazione che sta altrove. Nella schermata iniziale compare il campo **Sezione** (solo se ne esiste almeno una).
+- **Finestra più larga** con barra laterale: Home, Sezioni e Impostazioni.
+- I **backup** ricordano la sezione e, ripristinati, tornano al loro posto. **Salva copia** nella pagina HTML trova il progetto anche dentro una sezione.
+- **Macchine virtuali**: se la VM «cattura» il mouse (Windows tiene il cursore chiuso nella finestra) il riquadro del clic non viene disegnato nel punto sbagliato e il passo dice «dentro la macchina virtuale». Se la barretta compare negli screenshot nonostante «Nascondi barra», il programma lo nota e la copre.
+
 ## Novità della versione 2.3
 - **Tasti «attaccati» sistemati**: alcuni programmi (macchine virtuali, Alt+Tab, Strumento di cattura) «inghiottivano» il rilascio di Alt, Win o Maiusc: da quel momento ogni lettera veniva registrata come scorciatoia («Alt+U», «Win+Maiusc+A»…). Ora il programma controlla quali tasti sono davvero premuti e il testo resta testo.
 - **Cosa registrare, a scelta multipla**: **Tutto**, **Solo queste** (si spuntano uno o più programmi) oppure **Tutto tranne** (si spuntano quelli da non registrare, per esempio il programma degli appunti). Prima si poteva scegliere un solo programma.
@@ -21,14 +27,14 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 - **Filtri**: dove cercare (descrizioni, testi digitati, finestre), tipo di azione, finestra, fascia oraria e «solo modificati». Si azzerano con un clic.
 
 ## Novità della versione 2.1
-- **Esporta file unico** ora si fa dal programma («Apri un progetto → Esporta file unico»): si sceglie dove salvarlo con «Salva con nome» e dentro c'è solo il progetto selezionato. Il pulsante nella pagina HTML, che chiedeva la cartella con tutti i progetti, è stato tolto.
+- **Esporta file unico** ora si fa dal programma («Sezioni → una sezione → Esporta file unico»): si sceglie dove salvarlo con «Salva con nome» e dentro c'è solo il progetto selezionato. Il pulsante nella pagina HTML, che chiedeva la cartella con tutti i progetti, è stato tolto.
 - Nuova guida, con lo stesso aspetto delle pagine di registrazione: schede, tema scuro/chiaro, ricerca e salti rapidi.
 - Pagina di registrazione: i pulsanti sull'immagine (apri, elimina) restano davvero invisibili finché non passi il mouse, per evitare ombre residue sotto l'immagine in tema chiaro.
 
 ## Novità della versione 2.0
 - **Elimina l'ultimo passo al volo** dal pannello «Ultimi passi».
 - **Elimina un passo dalla pagina HTML**, anche nella copia `_modificato`.
-- **Esporta file unico**: da «Apri un progetto» chiede dove salvare e crea un solo file HTML con le immagini incorporate del progetto scelto (solo quello), da mandare come un solo allegato (WhatsApp, mail). Si sceglie solo dove salvare il file.
+- **Esporta file unico**: da una sezione chiede dove salvare e crea un solo file HTML con le immagini incorporate del progetto scelto (solo quello), da mandare come un solo allegato (WhatsApp, mail). Si sceglie solo dove salvare il file.
 - MozJPEG senza file temporanei e scrittura atomica anche delle immagini del doppio clic.
 - Corretti la pulizia delle barre di scorrimento tra una schermata e l'altra e la lunghezza del percorso in Impostazioni.
 - Nuova guida, più semplice da consultare, con indice e ricerca.
@@ -50,7 +56,7 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 - **Versione nella pagina**: sotto il titolo si legge con quale versione del programma è stata fatta la registrazione (se un progetto è ripreso con un'altra versione, compaiono entrambe).
 - **Salva copia più chiaro**: prima di aprire la scelta della cartella di Windows, un popup con due immagini spiega cosa scegliere. La cartella viene ricordata dal browser.
 - **Elimina passo dalla pagina HTML**: il cestino sull'immagine di ogni passo toglie il passo; i numeri si ricalcolano e **Annulla** rimette tutto a posto. Nella copia `_modificato` non finiscono né il passo né il suo screenshot.
-- **Esporta file unico**: da «Apri un progetto» chiede dove salvare e crea un solo file HTML con le immagini incorporate del progetto scelto, da mandare come un solo allegato. Non sostituisce la cartella del progetto.
+- **Esporta file unico**: da una sezione chiede dove salvare e crea un solo file HTML con le immagini incorporate del progetto scelto, da mandare come un solo allegato. Non sostituisce la cartella del progetto.
 - **Gestione dei backup** (Impostazioni → Backup cancellati → Gestisci): elenco di tutto ciò che è stato annullato o salvato come copia di sicurezza, con data, passi e peso. Da lì si può **ripristinare** un backup tra i progetti, **aprirlo**, **eliminarlo** (con conferma) o aprire la cartella. La cartella `backup cancellati` ha un `indice.json` sempre allineato; i backup fatti con le versioni precedenti vengono aggiunti da soli, e quelli senza pagina (riprese annullate) ricevono il loro `index.html`.
 - Non sovrascrive mai nulla: se un nome esiste già aggiunge `_2`, `_3`…
 - Non lascia file in giro: i `.tmp` di una chiusura anomala e le vecchie cartelle `_MEI` dell'exe in Temp vengono tolti all'avvio successivo, i backup hanno un limite (si tolgono i più vecchi), i report vecchi sul Desktop spariscono dopo 14 giorni, una «Salva copia» fallita non lascia cartelle a metà.
