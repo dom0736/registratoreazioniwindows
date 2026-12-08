@@ -40,7 +40,7 @@ from pynput.keyboard import Key
 from pynput.mouse import Button
 
 APP = "Registratore Azioni"
-VERSION = "2.4"
+VERSION = "2.5"
 EMAIL = "domenico.castaldod29@gmail.com"
 
 # Coordinate del mouse e pixel dello schermo devono coincidere (schermi HiDPI)
@@ -66,6 +66,7 @@ AZIONI = {
     "doppio": ("Doppio clic", (217, 70, 239)),
     "drag": ("Trascinamento", (245, 158, 11)),
     "tasto": ("Tastiera", (20, 184, 166)),
+    "schermo": ("Schermata", (14, 165, 233)),
     "ripresa": ("Ripresa", (99, 102, 241)),
 }
 
@@ -78,6 +79,7 @@ PASSI_RIGHE, PASSI_RIGA = 5, 36
 PASSI_ALTEZZA = 12 + PASSI_RIGHE * PASSI_RIGA + 16  # spazio sotto la barra (riga «Solo …» compresa)
 
 # Finestra larga con barra laterale (Home, Sezioni, Impostazioni): misure "logiche", si moltiplicano per la scala di Windows
+H_FISSA = 560                           # altezza di tutte le schermate larghe: non cambia da una all'altra
 LARG_LATERALE = 150                      # barra laterale a sinistra
 LARG_PAG = 720                           # larghezza della finestra larga
 CX, CW = 186, 500                        # dove comincia e quanto è largo il contenuto (a destra restano 34)
@@ -141,8 +143,8 @@ CONFIG_DEFAULT = {
     "moz_444": False,           # True = colori a piena risoluzione (bordi dei riquadri piu' netti)
     "benvenuto_visto": False,   # True dopo il popup «sembra la tua prima volta qui»
     "modalita_vm": False,       # True = nella schermata iniziale compare «Macchine virtuali» (Impostazioni)
-    "vm_attiva": False,         # ultima scelta fatta in quella schermata (Sì/No)
     "vm_ritaglia": True,        # in modalità macchine virtuali: screenshot della sola finestra del programma (con tutte le sue finestre)
+    "vm_osserva": True,         # in modalità VM: salva un passo «Schermata cambiata» quando lo schermo della macchina cambia
     "sezione_corrente": "",     # sezione scelta nella Home (nome della cartella dentro la cartella dei progetti; vuoto = nessuna)
 }
 
@@ -542,6 +544,26 @@ def dimensione_cartella(d: Path) -> int:
             except OSError:
                 pass
     return tot
+
+
+def info_progetto(d: Path) -> dict:
+    """Quello che serve alla scheda di una registrazione: passi, data, qualità, peso, anteprima (prima immagine)."""
+    d = Path(d)
+    info = {"nome": d.name, "passi": 0, "creato": "", "modalita": "", "vm": False, "peso": 0, "anteprima": None}
+    try:
+        dati = json.loads((d / "passi.json").read_text(encoding="utf-8"))
+        passi = [st for st in dati.get("passi", []) if st.get("tipo") != "ripresa"]
+        info.update(passi=len(passi), creato=str(dati.get("creato") or ""), modalita=str(dati.get("modalita") or ""),
+                    vm=bool(dati.get("vm")))
+        for st in passi:
+            img = d / str(st.get("img") or "")
+            if st.get("img") and img.is_file():
+                info["anteprima"] = img
+                break
+    except Exception:
+        pass
+    info["peso"] = dimensione_cartella(d)
+    return info
 
 
 def formatta_dim(n: int) -> str:
@@ -1121,6 +1143,50 @@ def _istanza_unica() -> bool:
 
 
 
+class DetectoreCambi:
+    """Dice quando lo schermo di una macchina virtuale è cambiato (e si è fermato).
+    Serve perché, quando la macchina virtuale «prende» tastiera e mouse, Windows non fa più arrivare i clic
+    al registratore: allora si guarda lo schermo. Riceve una miniatura in grigi a ogni giro."""
+    SOGLIA = 0.015     # quota di punti cambiati sopra la quale lo schermo conta come «cambiato»
+    DIFF = 28          # di quanto deve cambiare un punto (0-255)
+
+    def __init__(self, stabile=0.7, massimo=5.0, pausa=1.5):
+        self.stabile, self.massimo, self.pausa = stabile, massimo, pausa
+        self.inizio = 0.0   # quando è cominciato l'ultimo cambiamento
+        self.ultimo = -1e9
+        self.reset()
+
+    def reset(self):
+        self.base = None
+        self.prec = None
+        self.in_cambio = None
+        self.fermo_da = 0.0
+
+    @classmethod
+    def differenza(cls, a, b) -> float:
+        d = ImageChops.difference(a, b).point(lambda v: 255 if v > cls.DIFF else 0)
+        return d.histogram()[255] / float(a.width * a.height)
+
+    def passo(self, imp, ora) -> bool:
+        """True = lo schermo è cambiato e ora è fermo: va fatto un passo."""
+        if self.base is None or self.base.size != imp.size:
+            self.base = imp
+            self.in_cambio = None
+            return False
+        if self.in_cambio is None:
+            if self.differenza(imp, self.base) >= self.SOGLIA:
+                self.in_cambio, self.prec, self.fermo_da = ora, imp, ora
+            return False
+        if self.differenza(imp, self.prec) >= self.SOGLIA / 4:  # si muove ancora: aspetto
+            self.prec, self.fermo_da = imp, ora
+        fermo = ora - self.fermo_da >= self.stabile
+        if (fermo or ora - self.in_cambio >= self.massimo) and ora - self.ultimo >= self.pausa:
+            self.inizio, self.ultimo = self.in_cambio, ora
+            self.base, self.in_cambio = imp, None
+            return True
+        return False
+
+
 class Registratore:
     def __init__(self, cartella: Path, nome_modo: str, modo: dict, cfg: dict, esistente: dict | None = None,
                  filtro: dict | None = None, vm: bool = False):
@@ -1163,6 +1229,8 @@ class Registratore:
         self.pausa_dig = float(cfg.get("pausa_digitazione_sec", 1.2))
         self.listeners = []
         self.worker = None
+        self.osservatore = None     # thread che guarda lo schermo della macchina virtuale
+        self.t_ultimo_input = 0.0   # quando è stato registrato l'ultimo clic/tasto
         self.titolo = None          # None = il titolo è il nome della cartella
         self.steps_prima = None     # passi che c'erano prima di questa ripresa (None = registrazione nuova)
         self.immagini_prima = set()
@@ -1245,6 +1313,9 @@ class Registratore:
         self.running = True
         self.worker = threading.Thread(target=self._worker, daemon=True)
         self.worker.start()
+        if self.vm and self.cfg.get("vm_osserva", True):
+            self.osservatore = threading.Thread(target=self._osserva_vm, daemon=True)
+            self.osservatore.start()
         self.listeners = [
             mouse.Listener(on_click=self._on_click, on_scroll=self._on_scroll),
             keyboard.Listener(on_press=self._on_press, on_release=self._on_release),
@@ -1264,6 +1335,8 @@ class Registratore:
         self._flush_typing()
         self.q.join()
         self.q.put(None)
+        if self.osservatore:
+            self.osservatore.join(timeout=2)
         if self.worker:
             self.worker.join(timeout=5)
         self._salva_json()
@@ -1469,6 +1542,48 @@ class Registratore:
             return  # tasto tenuto premuto: niente raffica di foto
         self.q.put({"kind": "tasto", "testo": desc})
 
+    # ---- macchine virtuali: si guarda lo schermo ----
+    def _osserva_vm(self):
+        """Ogni mezzo secondo guarda la finestra della macchina virtuale in primo piano. Quando cambia e poi si
+        ferma salva un passo «Schermata cambiata». Non dipende da tastiera e mouse, quindi funziona anche quando
+        la macchina virtuale li ha «presi» e i clic non arrivano al registratore."""
+        det = DetectoreCambi()
+        pid_prec = 0
+        avvisato = False
+        try:
+            sct = mss.mss()
+        except Exception:
+            _log.exception("Osservatore VM: non riesco ad aprire lo schermo")
+            return
+        with sct:
+            while self.running:
+                time.sleep(0.35)
+                try:
+                    if self.paused:
+                        det.reset()
+                        continue
+                    pid = self._pid_vm(finestra_primo_piano())
+                    if not pid:
+                        det.reset()
+                        pid_prec = 0
+                        continue
+                    if pid != pid_prec:
+                        det.reset()
+                        pid_prec = pid
+                    mons = sct.monitors
+                    reg = self._regione_vm(sct, pid) or (mons[1] if len(mons) > 1 else mons[0])
+                    shot = sct.grab(reg)
+                    imp = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+                    imp = imp.resize((160, 90), Image.Resampling.BOX).convert("L")
+                    if det.passo(imp, time.time()):
+                        if self.t_ultimo_input >= det.inizio - 1.5:
+                            continue  # c'è già un passo per clic/tasto: non ne faccio un altro per lo stesso cambio
+                        self.q.put({"kind": "schermo", "vm_pid": pid})
+                except Exception:
+                    if not avvisato:
+                        avvisato = True
+                        _log.exception("Errore nell'osservatore della macchina virtuale")
+
     # ---- thread che cattura e salva ----
     def _worker(self):
         with mss.mss() as sct:
@@ -1493,6 +1608,8 @@ class Registratore:
             self._elimina_passo(ev["img"])
             return
 
+        if kind in ("click", "drag", "tasto"):
+            self.t_ultimo_input = time.time()
         finestra = finestra_attiva()
         if kind in ("click", "drag"):
             px, py = ev["x"], ev["y"]
@@ -1506,7 +1623,7 @@ class Registratore:
                 break
         if self.vm and self.cfg.get("vm_ritaglia", True):
             # Macchine virtuali: tutta la finestra del programma (barre laterali, finestre di dialogo e menu compresi)
-            pid = ev.get("vm_pid", 0) if kind in ("click", "drag") else self._pid_vm(finestra_primo_piano())
+            pid = ev.get("vm_pid", 0) if kind in ("click", "drag", "schermo") else self._pid_vm(finestra_primo_piano())
             if not pid and ev.get("catturato"):
                 pid = self._pid_vm(finestra_primo_piano())  # mouse in mano alla VM: conta la finestra in primo piano
             regione = self._regione_vm(sct, pid) if pid else None
@@ -1559,6 +1676,9 @@ class Registratore:
                 d.rectangle([sx - raggio // 2, sy - raggio // 2, sx + raggio // 2, sy + raggio // 2],
                             outline=colore, width=spessore)
                 d.rectangle([ex - raggio, ey - raggio, ex + raggio, ey + raggio], outline=colore, width=spessore)
+        elif kind == "schermo":
+            az = "schermo"
+            testo = "Schermata cambiata"
         else:
             az = "tasto"
             testo = ev["testo"]
@@ -1689,6 +1809,7 @@ class Registratore:
                 "creato": self.creato,
                 "modalita": self.nome_modo,
                 "versione": self.versione,
+                **({"vm": True} if self.vm else {}),
                 "passi": self.steps,
             })
         except OSError as e:
@@ -3312,6 +3433,10 @@ class App:
             pass
         self._senza_bordo = senza_bordo
 
+    def _h_vis(self) -> int:
+        """Altezza (fissa) delle schermate larghe; su schermi bassi si riduce e il contenuto scorre."""
+        return min(H_FISSA, max(440, int(self.root.winfo_screenheight() / self.k) - 130))
+
     def _scena(self, nome, w, h, pos=None, senza_bordo=False):
         """Svuota la finestra e prepara lo sfondo nuovo di w x h."""
         self.scena = nome
@@ -3560,8 +3685,6 @@ class App:
         self.cv.create_line(px(LARG_LATERALE), 0, px(LARG_LATERALE), px(self.h), fill=c["linea"])
         logo = self._foto(icona_pil(px(34)))
         self.cv.create_image(px(20), px(20), image=logo, anchor="nw")
-        self._testo(62, 21, "Registratore", FONT_SB)
-        self._testo(62, 38, "azioni", FONT_S, c["mut"])
         voci = (("home", "Home", self._scena_avvio), ("sezioni", "Sezioni", self._scena_sezioni),
                 ("impostazioni", "Impostazioni", self._scena_impostazioni))
         W_, H_ = px(LARG_LATERALE - 24), px(40)
@@ -3604,10 +3727,12 @@ class App:
         self._righe_msg = righe
         vm_on = bool(self.cfg.get("modalita_vm", False))  # attivata in Impostazioni: compare la riga «Macchine virtuali»
         sezioni = elenca_sezioni(self._radice())          # se non ce n'è nessuna, il campo «Sezione» non si vede
-        riga2 = bool(sezioni) or vm_on
-        dv = 76 if riga2 else 0
-        y_msg = 356 + dv
-        self._scena("avvio", LARG_PAG, max(440, y_msg + 14 * righe + 50), pos)
+        dv = 76 if sezioni else 0     # seconda riga (Sezione) solo se ci sono sezioni
+        dm = 52 if vm_on else 0       # spazio per il tasto «Avvia registrazione VM»
+        y_msg = 356 + dv + dm
+        tot = max(440, y_msg + 14 * righe + 50)
+        vis = self._h_vis()
+        self._scena("avvio", LARG_PAG, vis, pos)
         self.root.title(APP)
         self.root.attributes("-topmost", False)
         nascondi_da_cattura(hwnd_finestra(self.root), False)  # la finestra normale puo' essere catturata
@@ -3640,29 +3765,25 @@ class App:
         self._bottone(CX + COL_B, 204, larg_b, 36, self._ellissi(testo_app, larg_b - 48, FONT) + "   ›",
                       self._scena_app, font=FONT)
 
-        # seconda riga (solo se serve): sezione e macchine virtuali
-        colonne = [CX, CX + COL_B]
+        # seconda riga (solo se ci sono sezioni)
         if sezioni:
-            x0 = colonne.pop(0)
-            self._etichetta(x0, 258, "Sezione")
-            self._aiuto(x0 + 262, 265, "sezioni")
+            self._etichetta(CX, 258, "Sezione")
+            self._aiuto(CX + 262, 265, "sezioni")
             nome_s = self._sezione_corrente() or "Nessuna"
-            self._bottone(x0, 280, 270, 36, self._ellissi(nome_s, 222, FONT) + "   ›",
+            self._bottone(CX, 280, 270, 36, self._ellissi(nome_s, 222, FONT) + "   ›",
                           lambda: self._scena_scegli_sezione("home"), font=FONT)
-        if vm_on:
-            xv = colonne.pop(0)
-            self._etichetta(xv, 258, "Macchine virtuali")
-            self._aiuto(xv + (262 if xv == CX else larg_b - 9), 265, "macchine-virtuali")
-            self._sel_vm = self._pillole(xv, 280, ["No", "Sì"], "Sì" if self.cfg.get("vm_attiva") else "No",
-                                         self._imposta_vm_attiva, w=96, h=30)
 
         self._bottone(CX, 252 + dv, CW, 50, "Avvia registrazione", self._avvia, primario=True)
+        if vm_on:
+            # compare solo se le macchine virtuali sono attivate in Impostazioni
+            self._bottone(CX, 310 + dv, CW, 42, "Avvia registrazione VM", lambda: self._avvia(vm=True), font=FONT)
+            self._aiuto(CX + CW - 27, 310 + dv + 21, "macchine-virtuali")
         pausa = str(self.cfg.get("tasto_pausa", "f10")).upper()
         fine = str(self.cfg.get("tasto_fine", "f9")).upper()
-        self._testo(CX + CW / 2, 316 + dv, f"{pausa} pausa   ·   {fine} fine", FONT_S, c["mut"], anchor="n")
+        self._testo(CX + CW / 2, 316 + dv + dm, f"{pausa} pausa   ·   {fine} fine", FONT_S, c["mut"], anchor="n")
         if not self.cfg.get("registra_testo_digitato", True):
             # promemoria: finche' e' spento, nei passi ci sono solo pallini. Un clic porta alle Impostazioni.
-            avv = self._testo(CX + CW / 2, 334 + dv, "Testo digitato spento: nei passi solo pallini", FONT_S, c["err"],
+            avv = self._testo(CX + CW / 2, 334 + dv + dm, "Testo digitato spento: nei passi solo pallini", FONT_S, c["err"],
                               anchor="n")
             self._mani((avv,), click=lambda _e: self._scena_impostazioni(),
                        entra=lambda _e: self.cv.config(cursor="hand2"), esce=lambda _e: self.cv.config(cursor=""))
@@ -3671,15 +3792,7 @@ class App:
         if msg:
             self._msg(msg, ok)
         self.root.bind("<Return>", lambda _e: self._avvia())
-
-    def _imposta_vm_attiva(self, nome):
-        """Sì/No sulla schermata iniziale: la scelta si ricorda."""
-        self.cfg["vm_attiva"] = nome == "Sì"
-        salva_config(self.cfg)
-        self._sel_vm(nome)
-
-    def _vm_in_uso(self) -> bool:
-        return bool(self.cfg.get("modalita_vm", False) and self.cfg.get("vm_attiva", False))
+        self._scorri_scena(tot, vis)
 
     def _sel_modo(self, nome, salva=True):
         self.var_modo = nome
@@ -3785,9 +3898,6 @@ class App:
     def _cambia_modo_filtro(self, nome):
         t = self._leggi_filtro_tmp()
         t["modo"] = {"Tutto": "tutto", "Solo queste": "solo", "Tutto tranne": "tranne"}[nome]
-        if t["modo"] == "solo" and not t["app"] and self._vm_in_uso():
-            # in modalità macchine virtuali, «Solo queste» parte con i programmi per macchine virtuali già aperti
-            t["app"] = {e.lower() for e, _ in elenca_app() if e.lower() in VM_PROGRAMMI}
         self._scena_app(t)
 
     def _conferma_app(self):
@@ -3816,7 +3926,7 @@ class App:
         righe_av = self._righe_testo(avviso, X1 - X0) if conf else 0
         altezze = (80, 62, 62, 42 + 15 * righe_av + 58 if conf else 62, 62, 86, 62, 62, 62)
         tot = 96 + sum(altezze) + 36
-        vis = min(tot, max(440, int(self.root.winfo_screenheight() / self.k) - 130))  # lascia posto a barra del titolo e Start
+        vis = self._h_vis()  # altezza fissa; su schermi bassi lascia posto a barra del titolo e Start
         self._scena("impostazioni", W_, vis)
         self.root.title(f"Impostazioni · {APP}")
 
@@ -3876,7 +3986,7 @@ class App:
 
         # macchine virtuali: spento di default. Se lo accendi compare «Macchine virtuali» nella schermata iniziale
         self._testo(X0, ys[5] + 14, "Macchine virtuali", FONT)
-        self._testo(X0, ys[5] + 36, "Per VMware, VirtualBox o Hyper-V. Se non sai cos'è, lascia No.", FONT_S, c["mut"],
+        self._testo(X0, ys[5] + 36, "Aggiunge «Avvia registrazione VM». Se non sai cos'è, lascia No.", FONT_S, c["mut"],
                     width=X1 - X0 - 150)
         self._pillole(X1 - 136, riga_y(5) - 16, ["Sì", "No"], "Sì" if self.cfg.get("modalita_vm", False) else "No",
                       self._imposta_vm, w=64, h=32, gap=8)
@@ -4226,7 +4336,7 @@ class App:
         cw, ch, gap, y0 = 158, 104, 13, 108
         y_fine = y0 + righe * (ch + gap)
         tot = max(480, y_fine + 76)
-        vis = min(tot, max(480, int(self.root.winfo_screenheight() / self.k) - 130))
+        vis = self._h_vis()
         self._scena("sezioni", LARG_PAG, vis)
         self.root.title(f"Sezioni · {APP}")
         self._pannello_laterale()
@@ -4287,11 +4397,14 @@ class App:
             return
         self.sez_att = nome
         self._sez_conf = False
-        self._scena("progetti", LARG_PAG, 500)
+        self._scena("progetti", LARG_PAG, self._h_vis())
         titolo = nome or "Senza sezione"
         self.root.title(f"{titolo} · {APP}")
         self._pannello_laterale()
-        self._campo_bg(CX, 118, CW, 214)
+        XL, WL = CX, 250                 # elenco (solo i nomi)
+        XS, WS = CX + 262, CW - 262      # scheda con le informazioni, a destra
+        self._rr(XL, 118, XL + WL, 350, 12, _rgb(c["campo"]) + (255,), c["campo_bordo"])
+        self._rr(XS, 118, XS + WS, 350, 12, c["card"], c["card_bordo"])
         self._sfondo_pronto()
         self._navigazione("sezioni")
 
@@ -4311,26 +4424,27 @@ class App:
                     self._tx_elimina = t
                 x -= f.measure(testo) / self.k + 18
 
-        lb = self._lista(124, 202, x=CX + 6, w=469)
+        lb = self._lista(124, 220, x=XL + 6, w=WL - 32)
         for d in self._progetti:
-            passi, creato = riassunto_progetto(d)
-            lb.insert("end", f"{d.name}      {passi} passi  ·  {data_breve(creato)}")
+            lb.insert("end", "  " + d.name)
+        self._scheda_geo = (XS, WS)
+        self._scheda_cache = {}
+        self._scheda_foto = None
         if self._progetti:
             k = min(sel, n - 1)
             lb.selection_set(k)
             lb.see(k)
             lb.bind("<Double-Button-1>", lambda _e: self._apri_selezionato())
-        else:
-            self._testo(CX + CW / 2, 224, "Ancora nessuna registrazione qui." if nome else
-                        "Nessun progetto fuori dalle sezioni.", FONT_S, c["mut"], anchor="center")
+            lb.bind("<<ListboxSelect>>", lambda _e: self._disegna_scheda())
         self.lb = lb
-        self._bottone(CX, 344, 160, 44, "Apri", self._apri_selezionato, primario=True)
-        self._bottone(CX + 168, 344, 160, 44, "Riprendi", self._riprendi_selezionato)
-        self._bottone(CX + 336, 344, 164, 44, "Sposta in…", self._sposta_selezionato)
-        self._bottone(CX, 396, 244, 34, "Esporta file unico", self._esporta_unico_selezionato, font=FONT)
-        self._bottone(CX + 256, 396, 244, 34, "Importa…", self._importa_progetto, font=FONT)
-        self._testo(CX + CW / 2, 440, "Apri: guarda  ·  Riprendi: continua a registrare", FONT_S, c["mut"], anchor="n")
-        self.t_msg = self._testo(CX, 462, "", FONT_S, c["err"], width=CW)
+        self._disegna_scheda()
+
+        self._bottone(CX, 362, 244, 44, "Apri", self._apri_selezionato, primario=True)
+        self._bottone(CX + 256, 362, 244, 44, "Riprendi", self._riprendi_selezionato)
+        self._bottone(CX, 416, 160, 34, "Sposta in…", self._sposta_selezionato, font=FONT)
+        self._bottone(CX + 170, 416, 160, 34, "Esporta file unico", self._esporta_unico_selezionato, font=FONT)
+        self._bottone(CX + 340, 416, 160, 34, "Importa…", self._importa_progetto, font=FONT)
+        self.t_msg = self._testo(CX, 460, "", FONT_S, c["err"], width=CW)
         filtro = descrizione_filtro(self.filtro_app["modo"], self.filtro_app["app"])
         if filtro:
             self.cv.itemconfig(self.t_msg, fill=c["mut"], text=f"Riprendi registrerà: {filtro[0].lower() + filtro[1:]}.")
@@ -4338,6 +4452,56 @@ class App:
             self._msg(msg, ok)
         self.root.bind("<Return>", lambda _e: self._apri_selezionato())
         self.root.bind("<Escape>", lambda _e: self._scena_sezioni())
+
+    def _disegna_scheda(self):
+        """La scheda a destra dell'elenco: anteprima e dati della registrazione scelta."""
+        if self.scena != "progetti":
+            return
+        c = self.c
+        self.cv.delete("scheda")
+        XS, WS = self._scheda_geo
+        def metti(it):
+            self.cv.addtag_withtag("scheda", it)
+            return it
+
+        if not self._progetti:
+            metti(self._testo(XS + WS / 2, 234, "Ancora nessuna registrazione qui." if self.sez_att else
+                              "Nessuna registrazione\nfuori dalle sezioni.", FONT_S, c["mut"], anchor="center",
+                              justify="center"))
+            return
+        sel = self.lb.curselection()
+        d = self._progetti[int(sel[0])] if sel else self._progetti[0]
+        info = self._scheda_cache.get(d)
+        if info is None:
+            info = self._scheda_cache[d] = info_progetto(d)
+
+        ax, aw, ah = XS + 12, WS - 24, 96
+        img = None
+        if info["anteprima"]:
+            try:
+                with Image.open(info["anteprima"]) as im:
+                    im = im.convert("RGB")
+                    W_, H_ = self._px(aw), self._px(ah)
+                    sc = max(W_ / im.width, H_ / im.height)  # riempie il riquadro, ritagliando ai bordi
+                    im = im.resize((max(1, int(im.width * sc)), max(1, int(im.height * sc))), Image.Resampling.BILINEAR)
+                    l, t = (im.width - W_) // 2, 0
+                    img = im.crop((l, t, l + W_, t + H_))
+            except Exception:
+                img = None
+        if img is not None:
+            self._scheda_foto = self._foto(img)
+            metti(self.cv.create_image(self._px(ax), self._px(130), image=self._scheda_foto, anchor="nw"))
+        else:
+            metti(self._testo(ax + aw / 2, 130 + ah / 2, "Nessuna immagine", FONT_S, c["mut"], anchor="center"))
+        metti(self._testo(ax, 236, self._ellissi(info["nome"], aw, FONT_B), FONT_B))
+        righe = [("Passi", str(info["passi"])),
+                 ("Creata", data_breve(info["creato"])),
+                 ("Qualità", (info["modalita"] or "—") + ("  ·  VM" if info["vm"] else "")),
+                 ("Peso", formatta_dim(info["peso"]))]
+        for i, (k_, v_) in enumerate(righe):
+            y = 262 + i * 20
+            metti(self._testo(ax, y, k_, FONT_S, c["mut"]))
+            metti(self._testo(ax + 62, y, self._ellissi(v_, aw - 62, FONT_S), FONT_S))
 
     def _sezione_modifica(self):
         if self.scena != "progetti" or not self.sez_att:
@@ -4427,7 +4591,7 @@ class App:
         voci = [("", "Nessuna sezione")] + [(d.name, d.name) for d in elenca_sezioni(radice)]
         self._sc_voci = voci
         attuale = nome_sezione_di(progetto, radice) if modo == "sposta" else self._sezione_corrente()
-        self._scena("scegli", LARG_PAG, 500)
+        self._scena("scegli", LARG_PAG, self._h_vis())
         self.root.title(f"Sezione · {APP}")
         self._pannello_laterale()
         self._campo_bg(CX, 118, CW, 214)
@@ -4485,7 +4649,7 @@ class App:
     def _scena_nome_sezione(self, annulla, dopo, esistente: Path | None = None):
         c = self.c
         self._nome_annulla, self._nome_dopo, self._nome_esist = annulla, dopo, esistente
-        self._scena("sezione_nome", LARG_PAG, 440)
+        self._scena("sezione_nome", LARG_PAG, self._h_vis())
         self.root.title(f"{'Modifica sezione' if esistente else 'Nuova sezione'} · {APP}")
         self.var_sez = tk.StringVar(master=self.root, value=esistente.name if esistente else "")
         self._col_sez = colore_sezione(esistente) if esistente else \
@@ -4635,8 +4799,9 @@ class App:
             nome_modo = getattr(self, "var_modo", "Normale")
             if nome_modo not in attive:
                 nome_modo = next(iter(attive))
+        vm = bool(dati.get("vm")) and bool(self.cfg.get("modalita_vm", False))  # un progetto VM riprende come VM
         self.rec = Registratore(d, nome_modo, attive[nome_modo], self.cfg, esistente=dati,
-                             filtro=dict(self.filtro_app), vm=self._vm_in_uso())
+                             filtro=self._filtro_vm() if vm else dict(self.filtro_app), vm=vm)
         self.in_chiusura = False
         try:
             self.rec.avvia()
@@ -4648,7 +4813,12 @@ class App:
         self._poll()
 
     # ---- avvio registrazione ----
-    def _avvia(self):
+    @staticmethod
+    def _filtro_vm() -> dict:
+        """In modalità VM si registrano solo i programmi per macchine virtuali."""
+        return {"modo": "solo", "app": sorted(VM_PROGRAMMI)}
+
+    def _avvia(self, vm=False):
         if self.rec is not None or self.scena != "avvio":
             return
         nome = pulisci_nome(self.var_nome.get())
@@ -4667,8 +4837,9 @@ class App:
             return
 
         nome_modo = self.var_modo
+        vm = bool(vm and self.cfg.get("modalita_vm", False))
         self.rec = Registratore(cartella, nome_modo, modalita_attive(self.cfg)[nome_modo], self.cfg,
-                             filtro=dict(self.filtro_app), vm=self._vm_in_uso())
+                             filtro=self._filtro_vm() if vm else dict(self.filtro_app), vm=vm)
         self.in_chiusura = False
         try:
             self.rec.avvia()
