@@ -11,6 +11,11 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 - Si apre da **Impostazioni → Demo interattiva → Apri**, dal pulsante ▶ in alto nella Guida e dai pulsanti «Guarda la demo» di ogni sezione della Guida.
 - Alla **prima volta** che si apre il programma compare «Sembra la tua prima volta qui» con **Guarda la demo** o **Salta**. Non torna più.
 
+## Novità della versione 2.5
+- **Avvia registrazione VM**: se in Impostazioni accendi «Macchine virtuali», sotto **Avvia registrazione** compare un secondo tasto. Registra solo VMware, VirtualBox e Hyper-V e, oltre a clic e tasti, salva un passo **«Schermata cambiata»** ogni volta che lo schermo della macchina cambia e si ferma: così si registra anche quando la VM ha «preso» mouse e tastiera e Windows non fa arrivare i clic. La riga No/Sì nella schermata iniziale non c'è più; il tasto normale non usa mai la modalità VM. Per spegnere i passi «Schermata cambiata»: `"vm_osserva": false` in `config.json`.
+- **Finestra sempre della stessa altezza** in tutte le schermate larghe: se il contenuto non ci sta si scorre con la rotellina. Nella barra laterale resta solo l'icona (il nome è già nel titolo della Home).
+- **Elenco delle registrazioni più ordinato**: a sinistra solo i nomi, a destra una scheda con anteprima, passi, data, qualità e peso della registrazione scelta.
+
 ## Novità della versione 2.4
 - **Sezioni**: per raggruppare le registrazioni (una materia, un progetto…). Sono **cartelle vere** dentro la cartella dei progetti (`Registratore Azioni/Sezione/Progetto`), con nome e colore a scelta; i progetti già esistenti restano in «Senza sezione». Dalla nuova **barra laterale** (Home · Sezioni · Impostazioni) si creano, si rinominano, si colorano, si eliminano (solo se vuote) e si spostano le registrazioni con **Sposta in…**; **Importa…** copia dentro una sezione una registrazione che sta altrove. Nella schermata iniziale compare il campo **Sezione** (solo se ne esiste almeno una).
 - **Finestra più larga** con barra laterale: Home, Sezioni e Impostazioni.
@@ -90,7 +95,7 @@ pyinstaller --onefile --windowed --name RegistratoreAzioni --collect-submodules 
 ## Impostazioni
 Cartella dei progetti, tema, nascondere la barra dagli screenshot e **Testo digitato** (se lo spegni compare un avviso: restano solo pallini al posto delle lettere) si cambiano da **Impostazioni** dentro il programma.
 Il file `%APPDATA%\RegistratoreAzioni\config.json` contiene anche le qualità, i tasti (`tasto_pausa`, `tasto_fine`),
-la pausa che chiude un passo di testo (`pausa_digitazione_sec`), `registra_testo_digitato`, `nascondi_barra`, il tema, la compressione (`jpeg_motore`, `moz_qualita`, `moz_scala`, `moz_444`) e le macchine virtuali (`modalita_vm`, `vm_attiva`, `vm_ritaglia`).
+la pausa che chiude un passo di testo (`pausa_digitazione_sec`), `registra_testo_digitato`, `nascondi_barra`, il tema, la compressione (`jpeg_motore`, `moz_qualita`, `moz_scala`, `moz_444`) e le macchine virtuali (`modalita_vm`, `vm_ritaglia`, `vm_osserva`).
 
 `tools/cjpeg.exe` è MozJPEG 4.1.1 compilato dal sorgente ufficiale ([mozilla/mozjpeg](https://github.com/mozilla/mozjpeg)).
 
