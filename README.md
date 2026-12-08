@@ -12,8 +12,10 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 - Alla **prima volta** che si apre il programma compare «Sembra la tua prima volta qui» con **Guarda la demo** o **Salta**. Non torna più.
 
 ## Novità della versione 2.5
-- **Avvia registrazione VM**: se in Impostazioni accendi «Macchine virtuali», sotto **Avvia registrazione** compare un secondo tasto. Registra solo VMware, VirtualBox e Hyper-V e, oltre a clic e tasti, salva un passo **«Schermata cambiata»** ogni volta che lo schermo della macchina cambia e si ferma: così si registra anche quando la VM ha «preso» mouse e tastiera e Windows non fa arrivare i clic. La riga No/Sì nella schermata iniziale non c'è più; il tasto normale non usa mai la modalità VM. Per spegnere i passi «Schermata cambiata»: `"vm_osserva": false` in `config.json`.
-- **Finestra sempre della stessa altezza** in tutte le schermate larghe: se il contenuto non ci sta si scorre con la rotellina. Nella barra laterale resta solo l'icona (il nome è già nel titolo della Home).
+- **Avvia registrazione avanzata** (prima «VM»): se in Impostazioni accendi «Modalità avanzata», sotto **Avvia registrazione** compare un secondo tasto. Registra solo VMware, VirtualBox e Hyper-V e, oltre a clic e tasti, salva un passo **«Schermata cambiata»** ogni volta che lo schermo della macchina cambia e si ferma: così si registra anche quando la VM ha «preso» mouse e tastiera e Windows non fa arrivare i clic. La riga No/Sì nella schermata iniziale non c'è più; il tasto normale non usa mai la modalità VM. Per spegnere i passi «Schermata cambiata»: `"vm_osserva": false` in `config.json`.
+- **Finestra sempre della stessa altezza** in tutte le schermate larghe: se il contenuto non ci sta si scorre con la rotellina. 
+- **Barra laterale ripensata**: senza logo né nome; un pallino sul bordo la **chiude** (restano le icone) o la riapre, e la scelta si ricorda. **Guida** e **Segnala** in basso hanno icona e grafica come le altre voci.
+- **Animazioni**: cambiando schermata (o chiudendo/aprendo la barra) il contenuto compare con una breve dissolvenza e un piccolo scorrimento verso l'alto (0,2 secondi). Per spegnerle: `"animazioni": false` in `config.json`.
 - **Elenco delle registrazioni più ordinato**: a sinistra solo i nomi, a destra una scheda con anteprima, passi, data, qualità e peso della registrazione scelta.
 
 ## Novità della versione 2.4
@@ -25,11 +27,11 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 ## Novità della versione 2.3
 - **Tasti «attaccati» sistemati**: alcuni programmi (macchine virtuali, Alt+Tab, Strumento di cattura) «inghiottivano» il rilascio di Alt, Win o Maiusc: da quel momento ogni lettera veniva registrata come scorciatoia («Alt+U», «Win+Maiusc+A»…). Ora il programma controlla quali tasti sono davvero premuti e il testo resta testo.
 - **Cosa registrare, a scelta multipla**: **Tutto**, **Solo queste** (si spuntano uno o più programmi) oppure **Tutto tranne** (si spuntano quelli da non registrare, per esempio il programma degli appunti). Prima si poteva scegliere un solo programma.
-- **Macchine virtuali** (Impostazioni → Macchine virtuali, spento di default): fa comparire nella schermata iniziale la riga **Macchine virtuali**. Con **Sì**, per VMware, VirtualBox e Hyper-V lo screenshot comprende tutta la finestra del programma (barra laterale, finestre di dialogo e menu compresi). Per tornare allo schermo intero: `"vm_ritaglia": false` in `config.json`.
+- **Modalità avanzata** (Impostazioni → Modalità avanzata, spenta di default): fa comparire nella schermata iniziale il tasto **Avvia registrazione avanzata**. Con quel tasto, per VMware, VirtualBox e Hyper-V lo screenshot comprende tutta la finestra del programma (barra laterale, finestre di dialogo e menu compresi). Per tornare allo schermo intero: `"vm_ritaglia": false` in `config.json`.
 
 ## Novità della versione 2.2
 - **Cerca** (prima «Trova testi»): ora cerca in tutti i passi, non solo nei testi digitati. Puoi scegliere se servono **tutte le parole**, **una qualsiasi** o una **frase esatta**; con `-parola` escludi una parola e con le virgolette cerchi una frase. Accenti ignorati, pulsante **Aa** per distinguere maiuscole e minuscole, parole trovate evidenziate. Scorciatoia **Ctrl+K**.
-- **Filtri**: dove cercare (descrizioni, testi digitati, finestre), tipo di azione, finestra, fascia oraria e «solo modificati». Si azzerano con un clic.
+- **Filtri con le spunte** (sempre visibili a sinistra della lista, prima non comparivano sui monitor larghi): dove cercare, tipo di azione e finestra con il numero di passi, «Tutte/Nessuna» per gruppo, «Mostra solo» testi digitati o modificati, fascia oraria. Si azzerano con un clic.
 
 ## Novità della versione 2.1
 - **Esporta file unico** ora si fa dal programma («Sezioni → una sezione → Esporta file unico»): si sceglie dove salvarlo con «Salva con nome» e dentro c'è solo il progetto selezionato. Il pulsante nella pagina HTML, che chiedeva la cartella con tutti i progetti, è stato tolto.
