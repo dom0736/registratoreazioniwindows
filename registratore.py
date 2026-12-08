@@ -80,10 +80,24 @@ PASSI_ALTEZZA = 12 + PASSI_RIGHE * PASSI_RIGA + 16  # spazio sotto la barra (rig
 
 # Finestra larga con barra laterale (Home, Sezioni, Impostazioni): misure "logiche", si moltiplicano per la scala di Windows
 H_FISSA = 560                           # altezza di tutte le schermate larghe: non cambia da una all'altra
-LARG_LATERALE = 150                      # barra laterale a sinistra
-LARG_PAG = 720                           # larghezza della finestra larga
-CX, CW = 186, 500                        # dove comincia e quanto è largo il contenuto (a destra restano 34)
+LARG_APERTA, LARG_CHIUSA = 150, 64       # barra laterale a sinistra: aperta (icone e nomi) o chiusa (solo icone)
+LARG_LATERALE = LARG_APERTA              # larghezza attuale (la cambia imposta_barra)
+LARG_PAG = LARG_LATERALE + 570           # larghezza della finestra larga
+CX, CW = LARG_LATERALE + 36, 500         # dove comincia e quanto è largo il contenuto (a destra restano 34)
 COL_B = 282                              # seconda colonna dei campi affiancati (la prima parte da CX)
+
+
+SCENE_ANIMATE = {"avvio", "sezioni", "impostazioni", "progetti", "scegli", "sezione_nome"}
+ANIM_SEC = 0.20      # durata dell'animazione di entrata
+ANIM_SCARTO = 14     # di quanto sale il contenuto (punti)
+
+
+def imposta_barra(chiusa: bool):
+    """Barra laterale chiusa o aperta: il contenuto e la finestra si spostano di conseguenza."""
+    global LARG_LATERALE, LARG_PAG, CX
+    LARG_LATERALE = LARG_CHIUSA if chiusa else LARG_APERTA
+    LARG_PAG = LARG_LATERALE + 570
+    CX = LARG_LATERALE + 36
 
 
 def risorsa(nome: str) -> Path:
@@ -145,6 +159,8 @@ CONFIG_DEFAULT = {
     "modalita_vm": False,       # True = nella schermata iniziale compare «Macchine virtuali» (Impostazioni)
     "vm_ritaglia": True,        # in modalità macchine virtuali: screenshot della sola finestra del programma (con tutte le sue finestre)
     "vm_osserva": True,         # in modalità VM: salva un passo «Schermata cambiata» quando lo schermo della macchina cambia
+    "barra_chiusa": False,      # barra laterale ridotta alle sole icone
+    "animazioni": True,         # dissolvenza e piccolo scorrimento quando si cambia schermata
     "sezione_corrente": "",     # sezione scelta nella Home (nome della cartella dentro la cartella dei progetti; vuoto = nessuna)
 }
 
@@ -1942,12 +1958,36 @@ figure:hover .op,figure:focus-within .op{opacity:1;visibility:visible}
 .tv-filtri{display:grid;gap:9px;margin:0 18px 10px;padding:12px 14px;border-radius:16px;border:1px solid var(--cb);background:var(--vetro);
   max-height:38vh;overflow:auto}
 .tv-filtri[hidden]{display:none}
-.tv-g{display:grid;grid-template-columns:64px 1fr;gap:10px;align-items:center}
-.tv-g>span{color:var(--mut);font-size:.75rem;font-weight:600}
+.tv-g{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;align-content:start}
+.tv-gt{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--mut);font-size:.72rem;font-weight:700;
+  text-transform:uppercase;letter-spacing:.05em}
+.tv-tn{display:flex;gap:2px}
+.tv-tn button{border:0;background:none;color:var(--a1);font:inherit;font-size:.72rem;font-weight:600;text-transform:none;letter-spacing:0;
+  padding:2px 6px;border-radius:8px;cursor:pointer}
+.tv-tn button:hover{background:var(--vetro-h)}
 .tv-ch{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.tv-filtri select,.tv-filtri input[type=time]{border:1px solid var(--cb);border-radius:10px;background:var(--campo);color:var(--fg);
+.tv-lista{display:grid;gap:1px}
+.tv-lista.tv-scorri{max-height:178px;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--a1) transparent}
+.ck{position:relative;display:flex;align-items:center;gap:9px;padding:5px 6px;border-radius:10px;cursor:pointer;font-size:.84rem;
+  user-select:none;transition:background .12s}
+.ck:hover{background:var(--vetro-h)}
+.ck input{position:absolute;opacity:0;width:0;height:0}
+.ck .bx{flex:none;width:18px;height:18px;border-radius:6px;border:1.5px solid var(--mut);background:transparent;display:grid;place-items:center;
+  transition:background .12s,border-color .12s}
+.ck .bx::after{content:"";width:9px;height:5px;border:2px solid #fff;border-top:0;border-right:0;transform:rotate(-45deg) translate(1px,-1px) scale(0);
+  transition:transform .12s}
+.ck input:checked+.bx{background:linear-gradient(135deg,var(--a1),var(--a2));border-color:transparent}
+.ck input:checked+.bx::after{transform:rotate(-45deg) translate(1px,-1px) scale(1)}
+.ck input:focus-visible+.bx{box-shadow:0 0 0 2px var(--a1)}
+.ck .pt{flex:none;width:9px;height:9px;border-radius:50%;background:var(--az);margin-left:-2px}
+.ck .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ck .cn{flex:none;font-style:normal;color:var(--mut);font-size:.74rem;font-variant-numeric:tabular-nums}
+.tv-filtri input[type=time],.tv-fq{border:1px solid var(--cb);border-radius:10px;background:var(--campo);color:var(--fg);
   font:inherit;font-size:.8rem;padding:5px 8px;max-width:100%;color-scheme:inherit}
-.tv-filtri select{width:100%}
+.tv-fq{width:100%;box-sizing:border-box}
+.tv-ora{flex-wrap:nowrap}
+.tv-ora input{flex:1;min-width:0}
+.tv-fq[hidden]{display:none}
 .tv-box mark{background:var(--a1);color:#fff;border-radius:4px;padding:0 2px}
 #tvl{flex:1;min-height:0;overflow:auto;padding:0 10px 14px 14px;margin-right:4px;
   scrollbar-width:thin;scrollbar-color:var(--a1) transparent}
@@ -1973,10 +2013,8 @@ figure:hover .op,figure:focus-within .op{opacity:1;visibility:visible}
 .tv-corpo #tvl{grid-column:2;grid-row:1}
 .tv-corpo .tv-filtri{grid-column:1;grid-row:1}
 @media (min-width:761px){
-  .tv-corpo .tv-filtri[hidden]{display:grid}
   .tv-corpo .tv-filtri{margin:0 4px 14px 18px;max-height:none;align-content:start;overflow:auto}
-  .tv-corpo .tv-g{grid-template-columns:1fr;gap:6px}
-  .tv-corpo .tv-g>span{font-size:.72rem;text-transform:uppercase;letter-spacing:.04em}
+  .tv-corpo .tv-filtri{gap:16px}
   .chip.fl{display:none}
   .tv-grande .tv-r{padding:12px 14px;margin-bottom:8px}
   .tv-grande .tv-t{font-size:.95rem}
@@ -1985,7 +2023,8 @@ figure:hover .op,figure:focus-within .op{opacity:1;visibility:visible}
 @media (max-width:760px){
   .tv-grande{height:min(94vh,100%)}
   .tv-corpo{display:flex;flex-direction:column}
-  .tv-corpo .tv-filtri{max-height:34vh;flex:none}
+  .tv-corpo .tv-filtri{max-height:34vh;flex:none;display:none}
+  .tv-corpo .tv-filtri.aperto{display:grid}
   .tv-corpo #tvl{flex:1}
 }
 .gu-box{width:min(760px,100%)}
@@ -2119,15 +2158,18 @@ __LOGO__
 </div>
 <p class="tv-aiuto">-parola esclude una parola · "tra virgolette" cerca una frase</p>
 <div class="tv-corpo">
-<div class="tv-filtri" id="tvf" hidden>
-<div class="tv-g"><span>Cerca in</span><div class="tv-ch" id="tvd">
-<button class="chip" type="button" data-d="desc" aria-pressed="true">Descrizioni</button>
-<button class="chip" type="button" data-d="dig" aria-pressed="true">Testi digitati</button>
-<button class="chip" type="button" data-d="fin" aria-pressed="true">Finestre</button></div></div>
-<div class="tv-g"><span>Azione</span><div class="tv-ch" id="tvaz"></div></div>
-<div class="tv-g"><span>Finestra</span><select id="tvfin"></select></div>
-<div class="tv-g"><span>Ora</span><div class="tv-ch"><input type="time" id="tvda" title="Dalle"><span>–</span><input type="time" id="tvaa" title="Alle"></div></div>
-<div class="tv-g"><span>Altro</span><div class="tv-ch"><button class="chip" type="button" id="tvmod" aria-pressed="false" title="Passi con la descrizione cambiata">Solo modificati</button><button class="chip" type="button" id="tvres">Azzera filtri</button></div></div>
+<div class="tv-filtri" id="tvf">
+<div class="tv-g"><div class="tv-gt"><span>Cerca in</span></div><div class="tv-lista" id="tvd">
+<label class="ck"><input type="checkbox" data-d="desc" checked><span class="bx"></span><span class="nm">Descrizioni</span></label>
+<label class="ck"><input type="checkbox" data-d="dig" checked><span class="bx"></span><span class="nm">Testi digitati</span></label>
+<label class="ck"><input type="checkbox" data-d="fin" checked><span class="bx"></span><span class="nm">Titoli delle finestre</span></label></div></div>
+<div class="tv-g"><div class="tv-gt"><span>Azione</span><span class="tv-tn"><button type="button" data-g="az" data-t="1">Tutte</button><button type="button" data-g="az" data-t="0">Nessuna</button></span></div><div class="tv-lista" id="tvaz"></div></div>
+<div class="tv-g"><div class="tv-gt"><span>Finestra</span><span class="tv-tn"><button type="button" data-g="fin" data-t="1">Tutte</button><button type="button" data-g="fin" data-t="0">Nessuna</button></span></div><input class="tv-fq" id="tvfq" type="search" placeholder="Trova una finestra…" autocomplete="off" hidden><div class="tv-lista tv-scorri" id="tvfin"></div></div>
+<div class="tv-g"><div class="tv-gt"><span>Mostra solo</span></div><div class="tv-lista">
+<label class="ck"><input type="checkbox" id="tvdig"><span class="bx"></span><span class="nm">Testi digitati</span><em class="cn" id="tvdign"></em></label>
+<label class="ck" title="Passi con la descrizione cambiata"><input type="checkbox" id="tvmod"><span class="bx"></span><span class="nm">Descrizioni modificate</span><em class="cn" id="tvmodn"></em></label></div></div>
+<div class="tv-g"><div class="tv-gt"><span>Ora</span></div><div class="tv-ch tv-ora"><input type="time" id="tvda" title="Dalle"><span>–</span><input type="time" id="tvaa" title="Alle"></div></div>
+<div class="tv-g"><button class="chip" type="button" id="tvres">Azzera filtri</button></div>
 </div>
 <div id="tvl"></div>
 </div>
@@ -2559,7 +2601,7 @@ const NOMI_AZ=__AZIONI__;
 /* un passo di testo si chiama «Digitato «…»» o «Digitato «…» e premuto Invio»: lo riconosco dal testo originale,
    così resta trovabile anche se hai cambiato la descrizione */
 const RE_DIG=/^Digitato «([\s\S]*)»(?: e premuto ([^»]+))?$/;
-const F={modo:'all',cs:false,dove:new Set(['desc','dig','fin']),az:new Set(),fin:'',da:null,a:null,mod:false};
+const F={modo:'all',cs:false,dove:new Set(['desc','dig','fin']),azOff:new Set(),finOff:new Set(),da:null,a:null,mod:false,dig:false};
 let tvAperto=false;
 const piega=(t,cs)=>{const r=Array.from(t).map(c=>{const f=c.normalize('NFD').replace(/[\u0300-\u036f]/g,'');return f.length===1?f:c;}).join('');return cs?r:r.toLowerCase();};
 const secondi=t=>{const m=/^(\d+):(\d+)(?::(\d+))?/.exec(t||'');return m?(+m[1])*3600+(+m[2])*60+(+(m[3]||0)):null;};
@@ -2586,11 +2628,12 @@ function leggiQuery(testo){
   return{pos:pos,neg:neg};
 }
 function filtriAttivi(){
-  return (F.dove.size<3?1:0)+(F.az.size?1:0)+(F.fin?1:0)+(F.da!==null||F.a!==null?1:0)+(F.mod?1:0);
+  return (F.dove.size<3?1:0)+(F.azOff.size?1:0)+(F.finOff.size?1:0)+(F.da!==null||F.a!==null?1:0)+(F.mod?1:0)+(F.dig?1:0);
 }
 function passa(x,Q){
-  if(F.az.size&&!F.az.has(x.az))return false;
-  if(F.fin&&x.fin!==F.fin)return false;
+  if(F.azOff.has(x.az))return false;
+  if(F.finOff.has(x.fin))return false;
+  if(F.dig&&x.dig===null)return false;
   if((F.da!==null||F.a!==null)&&x.sec===null)return false;
   if(F.da!==null&&x.sec<F.da)return false;
   if(F.a!==null&&x.sec>F.a)return false;
@@ -2621,24 +2664,46 @@ function evidenzia(el,testo,Q){
   });
   if(p<testo.length)el.append(document.createTextNode(testo.slice(p)));
 }
+function casella(testo,on,cambia,punto,conta,tit){
+  const l=document.createElement('label');l.className='ck';if(tit)l.title=tit;
+  const i=document.createElement('input');i.type='checkbox';i.checked=on;
+  const bx=document.createElement('span');bx.className='bx';
+  l.append(i,bx);
+  if(punto){const d=document.createElement('span');d.className='pt';l.append(d);}
+  const n=document.createElement('span');n.className='nm';n.textContent=testo;l.append(n);
+  if(conta!==undefined){const e=document.createElement('em');e.className='cn';e.textContent=conta;l.append(e);}
+  i.onchange=()=>cambia(i.checked);
+  return l;
+}
+let tvAz=[],tvFin=[];
 function costruisciFiltri(){
   const reali=vociTv().filter(x=>!x.sep);
-  const usate=Object.keys(NOMI_AZ).filter(k=>k!=='ripresa'&&reali.some(x=>x.az===k));
-  [...F.az].forEach(k=>{if(!usate.includes(k))F.az.delete(k);});
+  const conta=(f)=>{const m=new Map();reali.forEach(x=>{const k=f(x);m.set(k,(m.get(k)||0)+1);});return m;};
+  const ca=conta(x=>x.az);
+  tvAz=Object.keys(NOMI_AZ).filter(k=>k!=='ripresa'&&ca.has(k));
+  [...F.azOff].forEach(k=>{if(!tvAz.includes(k))F.azOff.delete(k);});
   const C=$('#tvaz');C.textContent='';
-  usate.forEach(k=>{
-    const b=document.createElement('button');b.type='button';b.className='chip';b.dataset.az=k;
-    b.setAttribute('aria-pressed',F.az.has(k)?'true':'false');
-    const i=document.createElement('i');b.append(i,document.createTextNode(NOMI_AZ[k]));
-    b.onclick=()=>{if(F.az.has(k))F.az.delete(k);else F.az.add(k);b.setAttribute('aria-pressed',F.az.has(k)?'true':'false');disegnaTv();};
-    C.append(b);
+  tvAz.forEach(k=>{
+    const l=casella(NOMI_AZ[k],!F.azOff.has(k),on=>{if(on)F.azOff.delete(k);else F.azOff.add(k);disegnaTv();},true,ca.get(k));
+    l.dataset.az=k;C.append(l);
   });
-  const fin=[...new Set(reali.map(x=>x.fin).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
-  if(F.fin&&!fin.includes(F.fin))F.fin='';
-  const S=$('#tvfin');S.textContent='';
-  const o0=document.createElement('option');o0.value='';o0.textContent='Tutte';S.append(o0);
-  fin.forEach(f=>{const o=document.createElement('option');o.value=f;o.textContent=f;S.append(o);});
-  S.value=F.fin;
+  const cf=conta(x=>x.fin);
+  tvFin=[...cf.keys()].sort((a,b)=>cf.get(b)-cf.get(a)||a.localeCompare(b));
+  [...F.finOff].forEach(k=>{if(!tvFin.includes(k))F.finOff.delete(k);});
+  const q=$('#tvfq');q.hidden=tvFin.length<=8;if(q.hidden)q.value='';
+  disegnaFinestre(cf);
+  const nd=reali.filter(x=>x.dig!==null).length,nm=reali.filter(x=>x.mod).length;
+  $('#tvdign').textContent=nd;$('#tvmodn').textContent=nm;
+  $('#tvdig').checked=F.dig;$('#tvmod').checked=F.mod;
+}
+function disegnaFinestre(cf){
+  if(!cf){cf=new Map();vociTv().filter(x=>!x.sep).forEach(x=>cf.set(x.fin,(cf.get(x.fin)||0)+1));}
+  const L=$('#tvfin');L.textContent='';
+  const q=piega($('#tvfq').value.trim(),false);
+  tvFin.filter(f=>!q||piega(f||'senza finestra',false).includes(q)).forEach(f=>{
+    L.append(casella(f||'(senza titolo)',!F.finOff.has(f),on=>{if(on)F.finOff.delete(f);else F.finOff.add(f);disegnaTv();},null,cf.get(f),f));
+  });
+  if(!L.children.length){const v=document.createElement('p');v.className='tv-vuoto';v.style.margin='8px 0';v.textContent='Nessuna finestra con questo nome.';L.append(v);}
 }
 function disegnaTv(){
   const Q=leggiQuery($('#tvq').value);
@@ -2705,9 +2770,9 @@ function vaiAlPasso(i){
   setTimeout(()=>el.classList.remove('trovato'),2000);
 }
 function azzeraFiltri(){
-  F.dove=new Set(['desc','dig','fin']);F.az.clear();F.fin='';F.da=F.a=null;F.mod=false;
-  $('#tvda').value='';$('#tvaa').value='';$('#tvmod').setAttribute('aria-pressed','false');
-  document.querySelectorAll('#tvd .chip').forEach(b=>b.setAttribute('aria-pressed','true'));
+  F.dove=new Set(['desc','dig','fin']);F.azOff.clear();F.finOff.clear();F.da=F.a=null;F.mod=false;F.dig=false;
+  $('#tvda').value='';$('#tvaa').value='';$('#tvfq').value='';
+  document.querySelectorAll('#tvd [data-d]').forEach(b=>b.checked=true);
   costruisciFiltri();disegnaTv();
 }
 $('#btvi').innerHTML=svg('cerca');
@@ -2721,16 +2786,24 @@ document.querySelectorAll('#tvm [data-m]').forEach(b=>b.onclick=()=>{
   disegnaTv();
 });
 $('#tvcs').onclick=()=>{F.cs=!F.cs;$('#tvcs').setAttribute('aria-pressed',F.cs?'true':'false');disegnaTv();};
-$('#tvfb').onclick=()=>{const f=$('#tvf');f.hidden=!f.hidden;$('#tvfb').setAttribute('aria-expanded',f.hidden?'false':'true');};
-document.querySelectorAll('#tvd [data-d]').forEach(b=>b.onclick=()=>{
+$('#tvfb').onclick=()=>{const f=$('#tvf');f.classList.toggle('aperto');$('#tvfb').setAttribute('aria-expanded',f.classList.contains('aperto')?'true':'false');};
+document.querySelectorAll('#tvd [data-d]').forEach(b=>b.onchange=()=>{
   const k=b.dataset.d;
-  if(F.dove.has(k)){if(F.dove.size===1)return;F.dove.delete(k);}else F.dove.add(k);
-  b.setAttribute('aria-pressed',F.dove.has(k)?'true':'false');disegnaTv();
+  if(b.checked)F.dove.add(k);
+  else{if(F.dove.size===1){b.checked=true;return;}F.dove.delete(k);}  // almeno un posto dove cercare
+  disegnaTv();
 });
-$('#tvfin').onchange=()=>{F.fin=$('#tvfin').value;disegnaTv();};
+document.querySelectorAll('.tv-tn [data-g]').forEach(b=>b.onclick=()=>{
+  const tutte=b.dataset.t==='1',g=b.dataset.g;
+  if(g==='az'){F.azOff=tutte?new Set():new Set(tvAz);costruisciFiltri();}
+  else{F.finOff=tutte?new Set():new Set(tvFin);costruisciFiltri();}
+  disegnaTv();
+});
+$('#tvfq').oninput=()=>disegnaFinestre();
+$('#tvdig').onchange=()=>{F.dig=$('#tvdig').checked;disegnaTv();};
 $('#tvda').oninput=()=>{F.da=secondi($('#tvda').value);disegnaTv();};
 $('#tvaa').oninput=()=>{const s=secondi($('#tvaa').value);F.a=s===null?null:s+59;disegnaTv();};
-$('#tvmod').onclick=()=>{F.mod=!F.mod;$('#tvmod').setAttribute('aria-pressed',F.mod?'true':'false');disegnaTv();};
+$('#tvmod').onchange=()=>{F.mod=$('#tvmod').checked;disegnaTv();};
 $('#tvres').onclick=azzeraFiltri;
 $('#tvq').addEventListener('keydown',e=>{
   if(e.key==='Enter'){const b=document.querySelector('#tvl .tv-r');if(b)b.click();}
@@ -2949,7 +3022,7 @@ def genera_html(cartella: Path, titolo: str, steps: list, nome_modo: str, creato
     img_logo = f'<img class="logo" alt="" src="data:image/png;base64,{logo}">' if logo else ""
     tema = TEMA_HTML if TEMA_HTML in ("scuro", "chiaro") else "scuro"
     colori_css = "\n".join(
-        f".passo[data-az={k}],.pb[data-az={k}],.tv-r[data-az={k}],.chip[data-az={k}]{{--az:#{r:02x}{g:02x}{b:02x}}}"
+        f".passo[data-az={k}],.pb[data-az={k}],.tv-r[data-az={k}],.chip[data-az={k}],.ck[data-az={k}]{{--az:#{r:02x}{g:02x}{b:02x}}}"
         for k, (_nome, (r, g, b)) in AZIONI.items())
     pagina = (HTML_TEMPLATE
               .replace("__TEMA__", tema)
@@ -3183,6 +3256,20 @@ def icona_nav(nome: str, dim: int, colore) -> Image.Image:
     elif nome == "sezioni":
         d.line(P((3, 5.5), (9.5, 5.5), (11.5, 8.5), (21, 8.5), (21, 19.5), (3, 19.5), (3, 5.5)),
                fill=col, width=sp, joint="curve")
+    elif nome == "guida":  # cerchio con il punto interrogativo
+        d.ellipse([3 * u, 3 * u, 21 * u, 21 * u], outline=col, width=sp)
+        d.line(P((9.4, 9.6), (10.2, 8), (11.9, 7.4), (13.6, 7.9), (14.4, 9.4), (13.8, 11), (12, 12.1), (12, 13.6)),
+               fill=col, width=sp, joint="curve")
+        d.ellipse([10.9 * u, 15.7 * u, 13.1 * u, 17.9 * u], fill=col)
+    elif nome == "segnala":  # fumetto con il punto esclamativo
+        d.line(P((4, 5), (20, 5), (20, 16), (10.5, 16), (6.5, 19.8), (6.5, 16), (4, 16), (4, 5)),
+               fill=col, width=sp, joint="curve")
+        d.line(P((12, 8.2), (12, 11.6)), fill=col, width=sp)
+        d.ellipse([10.95 * u, 12.9 * u, 13.05 * u, 15 * u], fill=col)
+    elif nome == "chiudi":  # freccia verso sinistra: chiude la barra
+        d.line(P((14.5, 6), (8.5, 12), (14.5, 18)), fill=col, width=sp, joint="curve")
+    elif nome == "apri":    # freccia verso destra: apre la barra
+        d.line(P((9.5, 6), (15.5, 12), (9.5, 18)), fill=col, width=sp, joint="curve")
     else:  # impostazioni: ingranaggio
         cx = cy = 12 * u
         for k in range(8):
@@ -3326,6 +3413,7 @@ class App:
         self.cfg = carica_config()
         self.tema = self.cfg.get("tema") if self.cfg.get("tema") in TEMI else "scuro"
         TEMA_HTML = self.tema
+        imposta_barra(bool(self.cfg.get("barra_chiusa", False)))
         if not self.cfg.get("cartella_radice"):
             self.cfg["cartella_radice"] = str(Path.home() / "Documents" / "Registratore Azioni")
             salva_config(self.cfg)
@@ -3439,8 +3527,10 @@ class App:
 
     def _scena(self, nome, w, h, pos=None, senza_bordo=False):
         """Svuota la finestra e prepara lo sfondo nuovo di w x h."""
+        prima_scena = self.scena
         self.scena = nome
         self._hover = False
+        self._anim_tok = getattr(self, "_anim_tok", 0) + 1   # un'animazione in corso si ferma
         for wd in self._widgets:
             try:
                 wd.destroy()
@@ -3468,6 +3558,11 @@ class App:
         else:
             togli_arrotondamento(hw)
             colora_titolo(hw, _rgb(self.c["grad"][0]), _rgb(self.c["fg"]), self.tema == "scuro")
+        forza, self._anim_forza = getattr(self, "_anim_forza", False), False
+        if (nome in SCENE_ANIMATE and not senza_bordo and self.cfg.get("animazioni", True)
+                and (forza or (prima_scena and prima_scena != nome))):
+            # parte quando la schermata è stata disegnata tutta (dopo che la funzione che l'ha creata ha finito)
+            self.root.after_idle(lambda t=self._anim_tok: self._anim_entra(t))
 
     def _posiziona(self, W, H, pos):
         r = self.root
@@ -3677,47 +3772,187 @@ class App:
         self._rr(0, 0, LARG_LATERALE, self.h, 0, self.c["card"])
 
     def _navigazione(self, attiva):
-        """Logo, le tre voci (Home, Sezioni, Impostazioni) e in basso Guida e Segnala. Resta ferma anche quando
-        il contenuto scorre."""
+        """Le tre voci (Home, Sezioni, Impostazioni) e in basso Guida e Segnala. La barra si può chiudere (restano
+        le icone). Resta ferma anche quando il contenuto scorre."""
         c = self.c
         px = self._px
         prima = len(self.cv.find_all())
-        self.cv.create_line(px(LARG_LATERALE), 0, px(LARG_LATERALE), px(self.h), fill=c["linea"])
-        logo = self._foto(icona_pil(px(34)))
-        self.cv.create_image(px(20), px(20), image=logo, anchor="nw")
-        voci = (("home", "Home", self._scena_avvio), ("sezioni", "Sezioni", self._scena_sezioni),
-                ("impostazioni", "Impostazioni", self._scena_impostazioni))
-        W_, H_ = px(LARG_LATERALE - 24), px(40)
-        vuoto = self._foto(_capa_rr(W_, H_, px(12)))
-        passa = self._foto(_capa_rr(W_, H_, px(12), c["vetro"]))
-        attivo = self._foto(_capa_rr(W_, H_, px(12), c["vetro_hover"], c["vetro_bordo"]))
-        stecca = self._foto(img_bottone(px(4), px(18), px(2), _rgb(c["acc1"]), _rgb(c["acc2"])))
-        for i, (chiave, testo, cmd) in enumerate(voci):
-            y = 92 + i * 48
-            on = chiave == attiva
+        L = LARG_LATERALE
+        chiusa = bool(self.cfg.get("barra_chiusa", False))
+        self.cv.create_line(px(L), 0, px(L), px(self.h), fill=c["linea"])
+
+        def voce(y, chiave, testo, cmd, on=False, h=40, font=FONT):
+            """Una riga della barra: icona (e nome, se la barra è aperta) con il passaggio del mouse."""
+            W_, H_ = px(L - 24), px(h)
+            vuoto = self._foto(_capa_rr(W_, H_, px(12)))
+            passa = self._foto(_capa_rr(W_, H_, px(12), c["vetro"]))
+            attivo = self._foto(_capa_rr(W_, H_, px(12), c["vetro_hover"], c["vetro_bordo"]))
             it = self.cv.create_image(px(12), px(y), image=attivo if on else vuoto, anchor="nw")
             ic_n = self._foto(icona_nav(chiave, px(20), _rgb(c["fg"] if on else c["mut"])))
             ic_h = self._foto(icona_nav(chiave, px(20), _rgb(c["fg"])))
-            ic = self.cv.create_image(px(31), px(y + 20), image=ic_n, anchor="center")
-            tx = self._testo(54, y + 20, testo, FONT_B if on else FONT, c["fg"] if on else c["mut"], anchor="w")
+            ic = self.cv.create_image(px(L / 2 if chiusa else 31), px(y + h / 2), image=ic_n, anchor="center")
+            parti = [it, ic]
+            tx = None
+            if not chiusa:
+                tx = self._testo(54, y + h / 2, testo, FONT_B if on else font, c["fg"] if on else c["mut"], anchor="w")
+                parti.append(tx)
             if on:
-                self.cv.create_image(px(12), px(y + 11), image=stecca, anchor="nw")
-                continue
-            self._mani((it, ic, tx),
-                       entra=lambda _e, it=it, ic=ic, tx=tx, ic_h=ic_h: (
-                           self.cv.itemconfig(it, image=passa), self.cv.itemconfig(ic, image=ic_h),
-                           self.cv.itemconfig(tx, fill=c["fg"]), self.cv.config(cursor="hand2")),
-                       esce=lambda _e, it=it, ic=ic, tx=tx, ic_n=ic_n: (
-                           self.cv.itemconfig(it, image=vuoto), self.cv.itemconfig(ic, image=ic_n),
-                           self.cv.itemconfig(tx, fill=c["mut"]), self.cv.config(cursor="")),
-                       click=lambda _e, f=cmd: f())
-        y = self.h - 86
-        for testo, cmd in (("Guida", self._guida), ("Segnala", self._segnala)):
-            self._link(26, y, testo, cmd, font=FONT_S)
-            y += 22
-        self._testo(26, self.h - 34, f"v{VERSION}", FONT_S, c["mut"])
+                self.cv.create_image(px(12), px(y + h / 2 - 9), image=self._foto(
+                    img_bottone(px(4), px(18), px(2), _rgb(c["acc1"]), _rgb(c["acc2"]))), anchor="nw")
+                return
+
+            def entra(_e):
+                self.cv.itemconfig(it, image=passa)
+                self.cv.itemconfig(ic, image=ic_h)
+                if tx:
+                    self.cv.itemconfig(tx, fill=c["fg"])
+                self.cv.config(cursor="hand2")
+
+            def esce(_e):
+                self.cv.itemconfig(it, image=vuoto)
+                self.cv.itemconfig(ic, image=ic_n)
+                if tx:
+                    self.cv.itemconfig(tx, fill=c["mut"])
+                self.cv.config(cursor="")
+
+            self._mani(tuple(parti), entra=entra, esce=esce, click=lambda _e, f=cmd: f())
+
+        # il pallino sul bordo della barra la chiude / la apre
+        bd = 26
+        n_b = self._foto(_capa_rr(px(bd), px(bd), px(bd / 2), c["card"], c["linea"]))
+        h_b = self._foto(_capa_rr(px(bd), px(bd), px(bd / 2), c["vetro_hover"], c["vetro_bordo"]))
+        nome_ic = "apri" if chiusa else "chiudi"
+        i_n = self._foto(icona_nav(nome_ic, px(16), _rgb(c["mut"])))
+        i_h = self._foto(icona_nav(nome_ic, px(16), _rgb(c["fg"])))
+        fondo_b = self.cv.create_image(px(L - bd / 2), px(14), image=n_b, anchor="nw")
+        ic_b = self.cv.create_image(px(L), px(14 + bd / 2), image=i_n, anchor="center")
+        self._mani((fondo_b, ic_b),
+                   entra=lambda _e: (self.cv.itemconfig(fondo_b, image=h_b), self.cv.itemconfig(ic_b, image=i_h),
+                                     self.cv.config(cursor="hand2")),
+                   esce=lambda _e: (self.cv.itemconfig(fondo_b, image=n_b), self.cv.itemconfig(ic_b, image=i_n),
+                                    self.cv.config(cursor="")),
+                   click=lambda _e: self._barra_alterna())
+
+        voci = (("home", "Home", self._scena_avvio), ("sezioni", "Sezioni", self._scena_sezioni),
+                ("impostazioni", "Impostazioni", self._scena_impostazioni))
+        for i, (chiave, testo, cmd) in enumerate(voci):
+            voce(52 + i * 48, chiave, testo, cmd, on=chiave == attiva)
+
+        # in basso: Guida e Segnala, con la stessa grafica delle voci sopra
+        self.cv.create_line(px(18), px(self.h - 140), px(L - 18), px(self.h - 140), fill=c["linea"])
+        voce(self.h - 128, "guida", "Guida", self._guida, h=38, font=FONT_S)
+        voce(self.h - 86, "segnala", "Segnala", self._segnala, h=38, font=FONT_S)
+        if not chiusa:
+            self._testo(26, self.h - 30, f"v{VERSION}", FONT_S, c["mut"])
         for i in self.cv.find_all()[prima:]:
             self.cv.addtag_withtag("fisso", i)
+
+    def _barra_alterna(self):
+        """Chiude o apre la barra laterale e ridisegna la schermata (con l'animazione)."""
+        if self.rec is not None or self.scena == "rec":
+            return
+        chiusa = not bool(self.cfg.get("barra_chiusa", False))
+        s_ = self.scena
+        sel = 0
+        testo_nome = None
+        try:
+            if s_ == "progetti":
+                cur = self.lb.curselection()
+                sel = int(cur[0]) if cur else 0
+            elif s_ == "sezione_nome":
+                testo_nome = self.var_sez.get()
+        except Exception:
+            pass
+        self.cfg["barra_chiusa"] = chiusa
+        salva_config(self.cfg)
+        imposta_barra(chiusa)
+        self._anim_forza = True
+        if s_ == "sezioni":
+            self._scena_sezioni()
+        elif s_ == "impostazioni":
+            self._scena_impostazioni()
+        elif s_ == "progetti":
+            self._scena_sezione(self.sez_att, sel=sel)
+        elif s_ == "scegli":
+            self._scena_scegli_sezione(self._sc_modo, self._sc_prog)
+        elif s_ == "sezione_nome":
+            self._scena_nome_sezione(self._nome_annulla, self._nome_dopo, self._nome_esist)
+            if testo_nome is not None:
+                self.var_sez.set(testo_nome)
+        else:
+            self._scena_avvio()
+
+    # ---- animazione di entrata delle schermate: dissolvenza + piccolo scorrimento verso l'alto ----
+    def _anim_entra(self, token):
+        if token != self._anim_tok or self.scena not in SCENE_ANIMATE:
+            return
+        cv = self.cv
+        try:
+            ids = [i for i in cv.find_all()[1:] if "fisso" not in cv.gettags(i)]
+            if not ids:
+                return
+            finestre = [i for i in ids if cv.type(i) == "window"]  # Entry e liste: non si possono sfumare
+            for i in finestre:
+                cv.itemconfigure(i, state="hidden")
+            try:
+                fuoco = self.root.focus_get()
+            except Exception:
+                fuoco = None
+            for i in ids:
+                cv.addtag_withtag("animmove", i)
+            L = self._px(LARG_LATERALE) + 1
+            W, H = self._px(self.w), self._px(self.h)
+            fondo = img_sfondo(W, H, self.c).crop((L, 0, W, H)).convert("RGBA")
+            dy = self._px(ANIM_SCARTO)
+            cv.move("animmove", 0, dy)
+            ov = cv.create_image(L, 0, anchor="nw", tags=("anim",))
+            self._anim_refs = []
+            stato = {"off": dy, "t0": time.time()}
+        except Exception:
+            _log.exception("Animazione non avviata")
+            self._anim_fine(finestre=[], fuoco=None)
+            return
+
+        def passo():
+            if token != self._anim_tok:
+                return
+            try:
+                t = min(1.0, (time.time() - stato["t0"]) / ANIM_SEC)
+                e = 1 - (1 - t) ** 3  # parte veloce, finisce piano
+                off = int(round(dy * (1 - e)))
+                if off != stato["off"]:
+                    cv.move("animmove", 0, off - stato["off"])
+                    stato["off"] = off
+                if t >= 1.0:
+                    self._anim_fine(finestre, fuoco)
+                    return
+                im = fondo.copy()
+                im.putalpha(int(255 * (1 - e)))
+                foto = self._ImageTk.PhotoImage(im)
+                self._anim_refs.append(foto)
+                cv.itemconfigure(ov, image=foto)
+                self._anim_refs = self._anim_refs[-2:]
+                self.root.after(12, passo)
+            except Exception:
+                _log.exception("Errore nell'animazione")
+                self._anim_fine(finestre, fuoco, stato["off"])
+
+        passo()
+
+    def _anim_fine(self, finestre, fuoco, off=0):
+        cv = self.cv
+        try:
+            if off:
+                cv.move("animmove", 0, -off)
+            cv.delete("anim")
+            for i in finestre:
+                cv.itemconfigure(i, state="normal")
+            cv.dtag("animmove")
+            self._anim_refs = []
+            if fuoco is not None:
+                fuoco.focus_set()
+        except Exception:
+            pass
 
     # ---- schermata iniziale ----
     def _scena_avvio(self, pos=None, msg=None, ok=True):
@@ -3725,10 +3960,10 @@ class App:
         msg = self._corto(msg) if msg else msg
         righe = max(1, self._righe_testo(msg, CW)) if msg else 1
         self._righe_msg = righe
-        vm_on = bool(self.cfg.get("modalita_vm", False))  # attivata in Impostazioni: compare la riga «Macchine virtuali»
+        vm_on = bool(self.cfg.get("modalita_vm", False))  # attivata in Impostazioni: compare «Avvia registrazione avanzata»
         sezioni = elenca_sezioni(self._radice())          # se non ce n'è nessuna, il campo «Sezione» non si vede
         dv = 76 if sezioni else 0     # seconda riga (Sezione) solo se ci sono sezioni
-        dm = 52 if vm_on else 0       # spazio per il tasto «Avvia registrazione VM»
+        dm = 52 if vm_on else 0       # spazio per il tasto «Avvia registrazione avanzata»
         y_msg = 356 + dv + dm
         tot = max(440, y_msg + 14 * righe + 50)
         vis = self._h_vis()
@@ -3776,7 +4011,7 @@ class App:
         self._bottone(CX, 252 + dv, CW, 50, "Avvia registrazione", self._avvia, primario=True)
         if vm_on:
             # compare solo se le macchine virtuali sono attivate in Impostazioni
-            self._bottone(CX, 310 + dv, CW, 42, "Avvia registrazione VM", lambda: self._avvia(vm=True), font=FONT)
+            self._bottone(CX, 310 + dv, CW, 42, "Avvia registrazione avanzata", lambda: self._avvia(vm=True), font=FONT)
             self._aiuto(CX + CW - 27, 310 + dv + 21, "macchine-virtuali")
         pausa = str(self.cfg.get("tasto_pausa", "f10")).upper()
         fine = str(self.cfg.get("tasto_fine", "f9")).upper()
@@ -3984,9 +4219,9 @@ class App:
             riassunto = "Standard   ›"
         self._bottone(X1 - 170, riga_y(4) - 17, 170, 34, riassunto, self._scena_compressione, font=FONT)
 
-        # macchine virtuali: spento di default. Se lo accendi compare «Macchine virtuali» nella schermata iniziale
-        self._testo(X0, ys[5] + 14, "Macchine virtuali", FONT)
-        self._testo(X0, ys[5] + 36, "Aggiunge «Avvia registrazione VM». Se non sai cos'è, lascia No.", FONT_S, c["mut"],
+        # macchine virtuali: spento di default. Se lo accendi compare «Avvia registrazione avanzata» nella schermata iniziale
+        self._testo(X0, ys[5] + 14, "Modalità avanzata", FONT)
+        self._testo(X0, ys[5] + 36, "Per macchine virtuali e simili: aggiunge «Avvia registrazione avanzata».", FONT_S, c["mut"],
                     width=X1 - X0 - 150)
         self._pillole(X1 - 136, riga_y(5) - 16, ["Sì", "No"], "Sì" if self.cfg.get("modalita_vm", False) else "No",
                       self._imposta_vm, w=64, h=32, gap=8)
@@ -4967,7 +5202,7 @@ class App:
 
         self.cv.create_line(self._px(14), self._px(40), self._px(self.w - 14), self._px(40), fill=c["linea"],
                             tags=("lista", "drag"))
-        etichette = [t for t in (self.rec.descr_filtro(), "Macchine virtuali" if self.rec.vm else "") if t]
+        etichette = [t for t in (self.rec.descr_filtro(), "Modalità avanzata" if self.rec.vm else "") if t]
         if etichette:
             nuovo(self._testo(x0, y, self._ellissi("  ·  ".join(etichette), w_testo), FONT_S, c["mut"]))
             y += 16
