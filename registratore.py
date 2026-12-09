@@ -87,7 +87,7 @@ CX, CW = LARG_LATERALE + 36, 500         # dove comincia e quanto è largo il co
 COL_B = 282                              # seconda colonna dei campi affiancati (la prima parte da CX)
 
 
-SCENE_ANIMATE = {"avvio", "sezioni", "impostazioni", "progetti", "scegli", "sezione_nome"}
+SCENE_ANIMATE = {"avvio", "sezioni", "impostazioni", "progetti", "scegli", "sezione_nome", "app", "backup", "compressione"}
 ANIM_SEC = 0.20      # durata dell'animazione di entrata
 ANIM_SCARTO = 14     # di quanto sale il contenuto (punti)
 
@@ -1170,6 +1170,7 @@ class DetectoreCambi:
         self.stabile, self.massimo, self.pausa = stabile, massimo, pausa
         self.inizio = 0.0   # quando è cominciato l'ultimo cambiamento
         self.ultimo = -1e9
+        self.serie = 0      # passi di fila a poca distanza: se lo schermo non smette mai di cambiare si rallenta
         self.reset()
 
     def reset(self):
@@ -1196,7 +1197,9 @@ class DetectoreCambi:
         if self.differenza(imp, self.prec) >= self.SOGLIA / 4:  # si muove ancora: aspetto
             self.prec, self.fermo_da = imp, ora
         fermo = ora - self.fermo_da >= self.stabile
-        if (fermo or ora - self.in_cambio >= self.massimo) and ora - self.ultimo >= self.pausa:
+        pausa = min(8.0, self.pausa * (1 + self.serie))
+        if (fermo or ora - self.in_cambio >= self.massimo) and ora - self.ultimo >= pausa:
+            self.serie = self.serie + 1 if ora - self.ultimo < 8.0 else 0
             self.inizio, self.ultimo = self.in_cambio, ora
             self.base, self.in_cambio = imp, None
             return True
@@ -1560,37 +1563,48 @@ class Registratore:
 
     # ---- macchine virtuali: si guarda lo schermo ----
     def _osserva_vm(self):
-        """Ogni mezzo secondo guarda la finestra della macchina virtuale in primo piano. Quando cambia e poi si
-        ferma salva un passo «Schermata cambiata». Non dipende da tastiera e mouse, quindi funziona anche quando
-        la macchina virtuale li ha «presi» e i clic non arrivano al registratore."""
+        """Modalità avanzata: ogni mezzo secondo guarda lo schermo (o la finestra della macchina virtuale, se è
+        quella in primo piano). Quando cambia e poi si ferma salva un passo «Schermata cambiata». Non dipende da
+        tastiera e mouse: funziona anche quando la macchina virtuale li ha «presi» e i clic non arrivano, o quando
+        il computer fa le cose da solo."""
         det = DetectoreCambi()
-        pid_prec = 0
+        chiave_prec = None
         avvisato = False
         try:
             sct = mss.mss()
         except Exception:
-            _log.exception("Osservatore VM: non riesco ad aprire lo schermo")
+            _log.exception("Osservatore schermo: non riesco ad aprire lo schermo")
             return
         with sct:
             while self.running:
                 time.sleep(0.35)
                 try:
-                    if self.paused:
+                    if self.paused or not self._app_ok():
                         det.reset()
                         continue
                     pid = self._pid_vm(finestra_primo_piano())
-                    if not pid:
-                        det.reset()
-                        pid_prec = 0
-                        continue
-                    if pid != pid_prec:
-                        det.reset()
-                        pid_prec = pid
                     mons = sct.monitors
-                    reg = self._regione_vm(sct, pid) or (mons[1] if len(mons) > 1 else mons[0])
+                    reg = self._regione_vm(sct, pid) if pid else None
+                    if not reg:
+                        mx, my = self.mouse_ctl.position
+                        reg = mons[1] if len(mons) > 1 else mons[0]
+                        for m in mons[1:]:
+                            if m["left"] <= mx < m["left"] + m["width"] and m["top"] <= my < m["top"] + m["height"]:
+                                reg = m
+                                break
+                    chiave = (pid, reg["left"], reg["top"], reg["width"], reg["height"])
+                    if chiave != chiave_prec:
+                        det.reset()
+                        chiave_prec = chiave
                     shot = sct.grab(reg)
                     imp = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
                     imp = imp.resize((160, 90), Image.Resampling.BOX).convert("L")
+                    if any(self.own_rect):  # la barretta (con il tempo che scorre) non deve contare come cambiamento
+                        l, t, r_, b_ = self.own_rect
+                        sx, sy = 160.0 / max(1, reg["width"]), 90.0 / max(1, reg["height"])
+                        ImageDraw.Draw(imp).rectangle([(l - reg["left"]) * sx - 1, (t - reg["top"]) * sy - 1,
+                                                       (r_ - reg["left"]) * sx + 1, (b_ - reg["top"]) * sy + 1],
+                                                      fill=128)
                     if det.passo(imp, time.time()):
                         if self.t_ultimo_input >= det.inizio - 1.5:
                             continue  # c'è già un passo per clic/tasto: non ne faccio un altro per lo stesso cambio
@@ -1598,7 +1612,7 @@ class Registratore:
                 except Exception:
                     if not avvisato:
                         avvisato = True
-                        _log.exception("Errore nell'osservatore della macchina virtuale")
+                        _log.exception("Errore nell'osservatore dello schermo")
 
     # ---- thread che cattura e salva ----
     def _worker(self):
@@ -3266,6 +3280,9 @@ def icona_nav(nome: str, dim: int, colore) -> Image.Image:
                fill=col, width=sp, joint="curve")
         d.line(P((12, 8.2), (12, 11.6)), fill=col, width=sp)
         d.ellipse([10.95 * u, 12.9 * u, 13.05 * u, 15 * u], fill=col)
+    elif nome == "menu":  # tre lineette
+        for y_ in (7, 12, 17):
+            d.line(P((4.5, y_), (19.5, y_)), fill=col, width=sp)
     elif nome == "chiudi":  # freccia verso sinistra: chiude la barra
         d.line(P((14.5, 6), (8.5, 12), (14.5, 18)), fill=col, width=sp, joint="curve")
     elif nome == "apri":    # freccia verso destra: apre la barra
@@ -3531,6 +3548,12 @@ class App:
         self.scena = nome
         self._hover = False
         self._anim_tok = getattr(self, "_anim_tok", 0) + 1   # un'animazione in corso si ferma
+        forza, self._anim_forza = getattr(self, "_anim_forza", False), False
+        if (nome in SCENE_ANIMATE and not senza_bordo and self.cfg.get("animazioni", True)
+                and (forza or (prima_scena and prima_scena != nome))):
+            # In coda PRIMA che il canvas chieda di ridisegnarsi: così la dissolvenza parte prima che la schermata
+            # nuova venga mai mostrata intera (altrimenti si vede un lampo e poi parte l'animazione).
+            self.root.after_idle(lambda t=self._anim_tok: self._anim_entra(t))
         for wd in self._widgets:
             try:
                 wd.destroy()
@@ -3549,20 +3572,19 @@ class App:
         self.cv.config(width=W, height=H, bg=self.c["grad"][0], cursor="")
         self.base = img_sfondo(W, H, self.c)
         self.w, self.h = w, h
+        self._rr_log = []
         self._modo_finestra(senza_bordo)
         self._posiziona(W, H, pos)
-        self.root.update_idletasks()
+        dim = (W, H, bool(senza_bordo))
+        if dim != getattr(self, "_dim_prec", None):
+            self.root.update_idletasks()   # solo se la finestra cambia: ridisegnare a vuoto ogni volta fa lampeggiare
+            self._dim_prec = dim
         hw = hwnd_finestra(self.root)
         if senza_bordo:
             arrotonda_finestra(hw, W, H, min(H, self._px(40)))
         else:
             togli_arrotondamento(hw)
             colora_titolo(hw, _rgb(self.c["grad"][0]), _rgb(self.c["fg"]), self.tema == "scuro")
-        forza, self._anim_forza = getattr(self, "_anim_forza", False), False
-        if (nome in SCENE_ANIMATE and not senza_bordo and self.cfg.get("animazioni", True)
-                and (forza or (prima_scena and prima_scena != nome))):
-            # parte quando la schermata è stata disegnata tutta (dopo che la funzione che l'ha creata ha finito)
-            self.root.after_idle(lambda t=self._anim_tok: self._anim_entra(t))
 
     def _posiziona(self, W, H, pos):
         r = self.root
@@ -3585,8 +3607,9 @@ class App:
         r.geometry(f"{W}x{H}+{x}+{y}")
 
     def _rr(self, x0, y0, x1, y1, r, fill=None, outline=None):
-        rr_su(self.base, (self._px(x0), self._px(y0), self._px(x1), self._px(y1)),
-              self._px(r), fill, outline, 1)
+        box = (self._px(x0), self._px(y0), self._px(x1), self._px(y1))
+        self._rr_log.append((box, self._px(r), fill, outline))   # serve se poi la schermata scorre
+        rr_su(self.base, box, self._px(r), fill, outline, 1)
 
     def _campo_bg(self, x, y, w, h):
         c = self.c
@@ -3781,11 +3804,12 @@ class App:
         chiusa = bool(self.cfg.get("barra_chiusa", False))
         self.cv.create_line(px(L), 0, px(L), px(self.h), fill=c["linea"])
 
-        def voce(y, chiave, testo, cmd, on=False, h=40, font=FONT):
+        def voce(y, chiave, testo, cmd, on=False, h=40, font=FONT, pieno=False):
             """Una riga della barra: icona (e nome, se la barra è aperta) con il passaggio del mouse."""
             W_, H_ = px(L - 24), px(h)
-            vuoto = self._foto(_capa_rr(W_, H_, px(12)))
-            passa = self._foto(_capa_rr(W_, H_, px(12), c["vetro"]))
+            vuoto = self._foto(_capa_rr(W_, H_, px(14 if pieno else 12), *((c["vetro"], c["vetro_bordo"]) if pieno else ())))
+            passa = self._foto(_capa_rr(W_, H_, px(14 if pieno else 12), c["vetro_hover"] if pieno else c["vetro"],
+                                        c["vetro_bordo"] if pieno else None))
             attivo = self._foto(_capa_rr(W_, H_, px(12), c["vetro_hover"], c["vetro_bordo"]))
             it = self.cv.create_image(px(12), px(y), image=attivo if on else vuoto, anchor="nw")
             ic_n = self._foto(icona_nav(chiave, px(20), _rgb(c["fg"] if on else c["mut"])))
@@ -3817,31 +3841,19 @@ class App:
 
             self._mani(tuple(parti), entra=entra, esce=esce, click=lambda _e, f=cmd: f())
 
-        # il pallino sul bordo della barra la chiude / la apre
-        bd = 26
-        n_b = self._foto(_capa_rr(px(bd), px(bd), px(bd / 2), c["card"], c["linea"]))
-        h_b = self._foto(_capa_rr(px(bd), px(bd), px(bd / 2), c["vetro_hover"], c["vetro_bordo"]))
-        nome_ic = "apri" if chiusa else "chiudi"
-        i_n = self._foto(icona_nav(nome_ic, px(16), _rgb(c["mut"])))
-        i_h = self._foto(icona_nav(nome_ic, px(16), _rgb(c["fg"])))
-        fondo_b = self.cv.create_image(px(L - bd / 2), px(14), image=n_b, anchor="nw")
-        ic_b = self.cv.create_image(px(L), px(14 + bd / 2), image=i_n, anchor="center")
-        self._mani((fondo_b, ic_b),
-                   entra=lambda _e: (self.cv.itemconfig(fondo_b, image=h_b), self.cv.itemconfig(ic_b, image=i_h),
-                                     self.cv.config(cursor="hand2")),
-                   esce=lambda _e: (self.cv.itemconfig(fondo_b, image=n_b), self.cv.itemconfig(ic_b, image=i_n),
-                                    self.cv.config(cursor="")),
-                   click=lambda _e: self._barra_alterna())
+        # in alto: pulsante con gli angoli smussati. Aperto: «Chiudi menu»; chiuso: solo l'icona (apre il menu)
+        voce(16, "menu", "Chiudi menu", self._barra_alterna, h=42, font=FONT_B, pieno=True)
 
         voci = (("home", "Home", self._scena_avvio), ("sezioni", "Sezioni", self._scena_sezioni),
                 ("impostazioni", "Impostazioni", self._scena_impostazioni))
         for i, (chiave, testo, cmd) in enumerate(voci):
-            voce(52 + i * 48, chiave, testo, cmd, on=chiave == attiva)
+            voce(72 + i * 48, chiave, testo, cmd, on=chiave == attiva)
 
         # in basso: Guida e Segnala, con la stessa grafica delle voci sopra
-        self.cv.create_line(px(18), px(self.h - 140), px(L - 18), px(self.h - 140), fill=c["linea"])
-        voce(self.h - 128, "guida", "Guida", self._guida, h=38, font=FONT_S)
-        voce(self.h - 86, "segnala", "Segnala", self._segnala, h=38, font=FONT_S)
+        self.cv.create_line(px(18), px(self.h - 144), px(L - 18), px(self.h - 144), fill=c["linea"])
+        voce(self.h - 132, "guida", "Guida", self._guida, h=38, font=FONT_S)
+        voce(self.h - 90, "segnala", "Segnala", self._segnala, h=38, font=FONT_S)
+
         if not chiusa:
             self._testo(26, self.h - 30, f"v{VERSION}", FONT_S, c["mut"])
         for i in self.cv.find_all()[prima:]:
@@ -3875,6 +3887,16 @@ class App:
             self._scena_sezione(self.sez_att, sel=sel)
         elif s_ == "scegli":
             self._scena_scegli_sezione(self._sc_modo, self._sc_prog)
+        elif s_ == "app":
+            self._scena_app(self._leggi_filtro_tmp())
+        elif s_ == "backup":
+            try:
+                sel = int(self.lb_bk.curselection()[0])
+            except Exception:
+                sel = 0
+            self._scena_backup(sel=sel)
+        elif s_ == "compressione":
+            self._scena_compressione()
         elif s_ == "sezione_nome":
             self._scena_nome_sezione(self._nome_annulla, self._nome_dopo, self._nome_esist)
             if testo_nome is not None:
@@ -4081,31 +4103,33 @@ class App:
         if tmp is None:
             tmp = {"modo": self.filtro_app["modo"], "app": set(self.filtro_app["app"])}
         self._tmp_filtro = tmp
-        self._scena("app", 380, 530)
+        self._scena("app", LARG_PAG, self._h_vis())
         self.root.title(f"Cosa registrare · {APP}")
-        self._campo_bg(34, 202, 312, 186)
+        self._pannello_laterale()
+        self._campo_bg(CX, 202, CW, 214)
         self._sfondo_pronto()
+        self._navigazione("home")
 
-        self._link(34, 24, "‹  Indietro", self._scena_avvio, font=FONT)
-        self._aiuto(337, 31, "programma")
-        self._testo(34, 58, "Cosa registrare", FONT_T)
+        self._link(CX, 24, "‹  Indietro", self._scena_avvio, font=FONT)
+        self._aiuto(CX + CW - 9, 31, "programma")
+        self._testo(CX, 58, "Cosa registrare", FONT_T)
         nomi = {"tutto": "Tutto", "solo": "Solo queste", "tranne": "Tutto tranne"}
-        self._pillole(34, 100, list(nomi.values()), nomi[tmp["modo"]], self._cambia_modo_filtro, w=100, h=32, gap=6)
+        self._pillole(CX, 100, list(nomi.values()), nomi[tmp["modo"]], self._cambia_modo_filtro, w=100, h=32, gap=6)
         spiega = {"tutto": "Registra tutto quello che fai sullo schermo.",
                   "solo": "Spunta i programmi da registrare. Quello che fai negli altri non viene salvato.",
                   "tranne": "Spunta i programmi da NON registrare. Il resto viene registrato."}
-        self._testo(34, 146, spiega[tmp["modo"]], FONT_S, c["mut"], width=312)
-        self._etichetta(34, 184, "Programmi aperti")
+        self._testo(CX, 146, spiega[tmp["modo"]], FONT_S, c["mut"], width=CW)
+        self._etichetta(CX, 184, "Programmi aperti")
 
         # programmi aperti + quelli già scelti ma ora chiusi (così non spariscono dalla scelta)
         voci = {}
         for exe, titolo in elenca_app():
-            titolo = titolo if len(titolo) <= 34 else titolo[:33] + "…"
+            titolo = titolo if len(titolo) <= 56 else titolo[:55] + "…"
             voci[exe.lower()] = f"{exe}  —  {titolo}"
         for a in sorted(tmp["app"]):
             voci.setdefault(a, f"{a}  —  (non aperto)")
         self._app_chiavi = sorted(voci, key=str.lower)
-        lb = self._lista(208, 174)
+        lb = self._lista(208, 202, x=CX + 6, w=CW - 31)
         lb.config(selectmode="multiple")
         for i, k in enumerate(self._app_chiavi):
             lb.insert("end", voci[k])
@@ -4115,9 +4139,9 @@ class App:
             lb.config(state="disabled", fg=c["mut"])
         self.lb_app = lb
 
-        self._bottone(34, 400, 140, 32, "Aggiorna elenco", lambda: self._scena_app(self._leggi_filtro_tmp()), font=FONT)
-        self._bottone(34, 444, 312, 44, "Fatto", self._conferma_app, primario=True)
-        self.t_msg = self._testo(34, 496, "", FONT_S, c["err"], width=312)
+        self._bottone(CX, 428, 150, 32, "Aggiorna elenco", lambda: self._scena_app(self._leggi_filtro_tmp()), font=FONT)
+        self._bottone(CX, 472, CW, 44, "Fatto", self._conferma_app, primario=True)
+        self.t_msg = self._testo(CX, 524, "", FONT_S, c["err"], width=CW)
         self.root.bind("<Return>", lambda _e: self._conferma_app())
         self.root.bind("<Escape>", lambda _e: self._scena_avvio())
 
@@ -4221,7 +4245,7 @@ class App:
 
         # macchine virtuali: spento di default. Se lo accendi compare «Avvia registrazione avanzata» nella schermata iniziale
         self._testo(X0, ys[5] + 14, "Modalità avanzata", FONT)
-        self._testo(X0, ys[5] + 36, "Per macchine virtuali e simili: aggiunge «Avvia registrazione avanzata».", FONT_S, c["mut"],
+        self._testo(X0, ys[5] + 36, "Aggiunge «Avvia registrazione avanzata»: salva anche i cambi di schermata.", FONT_S, c["mut"],
                     width=X1 - X0 - 150)
         self._pillole(X1 - 136, riga_y(5) - 16, ["Sì", "No"], "Sì" if self.cfg.get("modalita_vm", False) else "No",
                       self._imposta_vm, w=64, h=32, gap=8)
@@ -4245,6 +4269,28 @@ class App:
         if tot <= vis:
             self._imp_y = 0
             return
+        # I riquadri disegnati nello sfondo non scorrerebbero: li rifaccio come immagini a parte (che scorrono),
+        # e nello sfondo lascio solo il fondo e la barra laterale.
+        try:
+            ids = self.cv.find_all()
+            W, H = self._px(self.w), self._px(self.h)
+            fondo = img_sfondo(W, H, self.c)
+            resto = []
+            for box, r, f, o in self._rr_log:
+                if box[0] <= 0 and box[2] <= self._px(LARG_LATERALE) + 1:
+                    rr_su(fondo, box, r, f, o, 1)
+                else:
+                    resto.append((box, r, f, o))
+            nuovo = self._ImageTk.PhotoImage(fondo)
+            self._refs.append(nuovo)
+            self.cv.itemconfigure(ids[0], image=nuovo)
+            for box, r, f, o in resto:
+                foto = self._ImageTk.PhotoImage(_capa_rr(box[2] - box[0], box[3] - box[1], r, f, o, 1))
+                self._refs.append(foto)
+                it = self.cv.create_image(box[0], box[1], image=foto, anchor="nw")
+                self.cv.tag_lower(it, ids[1])
+        except Exception:
+            _log.exception("Sfondo scorrevole non preparato")
         ids = self.cv.find_all()
         for i in ids[1:]:  # il primo è lo sfondo, che resta fermo; la barra laterale ("fisso") resta ferma anche lei
             if "fisso" not in self.cv.gettags(i):
@@ -4271,28 +4317,30 @@ class App:
 
     def _scena_backup(self, msg=None, ok=True, sel=0):
         c = self.c
-        self._scena("backup", 380, 544)
+        self._scena("backup", LARG_PAG, self._h_vis())
         self.root.title(f"Backup · {APP}")
-        self._campo_bg(34, 126, 312, 190)
+        self._pannello_laterale()
+        self._campo_bg(CX, 126, CW, 190)
         self._sfondo_pronto()
+        self._navigazione("impostazioni")
         self._bk_conf = None
         self._bk_gen = getattr(self, "_bk_gen", 0) + 1
 
-        self._link(34, 24, "‹  Indietro", self._scena_impostazioni, font=FONT)
-        self._aiuto(337, 31, "backup")
-        self._testo(34, 58, "Backup", FONT_T)
+        self._link(CX, 24, "‹  Indietro", self._scena_impostazioni, font=FONT)
+        self._aiuto(CX + CW - 9, 31, "backup")
+        self._testo(CX, 58, "Backup", FONT_T)
         self._backup = sincronizza_indice(self._bk_cartella())
         totale = sum(int(v.get("byte", 0)) for v in self._backup)
         n = len(self._backup)
-        self._etichetta(34, 104, f"{n} backup · {formatta_dim(totale)}" if n else "Nessun backup")
+        self._etichetta(CX, 104, f"{n} backup · {formatta_dim(totale)}" if n else "Nessun backup")
 
-        lb = self._lista(132, 178)
+        lb = self._lista(132, 178, x=CX + 6, w=CW - 31)
         for v in self._backup:
             titolo = str(v.get("titolo") or v.get("progetto") or v["cartella"])
-            titolo = titolo if len(titolo) <= 24 else titolo[:23] + "…"
+            titolo = titolo if len(titolo) <= 40 else titolo[:39] + "…"
             lb.insert("end", f"{data_breve(v.get('data'))}  ·  {titolo}")
         self.lb_bk = lb
-        self.t_bk = self._testo(34, 326, "", FONT_S, c["mut"], width=312)
+        self.t_bk = self._testo(CX, 326, "", FONT_S, c["mut"], width=CW)
         if self._backup:
             lb.selection_set(min(sel, n - 1))
             lb.see(min(sel, n - 1))
@@ -4300,14 +4348,14 @@ class App:
             lb.bind("<Double-Button-1>", lambda _e: self._bk_apri())
             self._bk_dettaglio()
         else:
-            self._testo(190, 220, "Qui compaiono le registrazioni annullate.", FONT_S,
+            self._testo(CX + CW / 2, 220, "Qui compaiono le registrazioni annullate.", FONT_S,
                         c["mut"], anchor="center", justify="center")
 
-        self._bottone(34, 376, 153, 44, "Ripristina", self._bk_ripristina, primario=True)
-        self._bottone(193, 376, 153, 44, "Apri", self._bk_apri)
-        _it, self._bk_tx_el = self._bottone(34, 428, 153, 36, "Elimina", self._bk_elimina, font=FONT)
-        self._bottone(193, 428, 153, 36, "Apri cartella", self._bk_apri_cartella, font=FONT)
-        self.t_msg = self._testo(34, 478, "", FONT_S, c["ok"], width=312)
+        self._bottone(CX, 376, 244, 44, "Ripristina", self._bk_ripristina, primario=True)
+        self._bottone(CX + 256, 376, 244, 44, "Apri", self._bk_apri)
+        _it, self._bk_tx_el = self._bottone(CX, 428, 244, 36, "Elimina", self._bk_elimina, font=FONT)
+        self._bottone(CX + 256, 428, 244, 36, "Apri cartella", self._bk_apri_cartella, font=FONT)
+        self.t_msg = self._testo(CX, 478, "", FONT_S, c["ok"], width=CW)
         if msg:
             self._msg(msg, ok)
         self.root.bind("<Return>", lambda _e: self._bk_ripristina())
@@ -4441,41 +4489,42 @@ class App:
     def _scena_compressione(self):
         c = self.c
         moz = self.cfg.get("jpeg_motore") == "mozjpeg"
-        self._scena("compressione", 380, 480 if moz else 250)
+        self._scena("compressione", LARG_PAG, self._h_vis())
         self.root.title(f"Compressione JPEG · {APP}")
+        self._pannello_laterale()
         self._sfondo_pronto()
-        self._link(34, 24, "‹  Indietro", self._scena_impostazioni, font=FONT)
-        self._aiuto(337, 31, "qualita")
-        self._testo(34, 58, "Compressione JPEG", FONT_T)
+        self._navigazione("impostazioni")
+        self._link(CX, 24, "‹  Indietro", self._scena_impostazioni, font=FONT)
+        self._aiuto(CX + CW - 9, 31, "qualita")
+        self._testo(CX, 58, "Compressione JPEG", FONT_T)
 
-        self._etichetta(34, 104, "Metodo")
-        self._pillole(34, 126, ["Standard", "MozJPEG"], "MozJPEG" if moz else "Standard",
+        self._etichetta(CX, 104, "Metodo")
+        self._pillole(CX, 126, ["Standard", "MozJPEG"], "MozJPEG" if moz else "Standard",
                       self._imposta_motore, w=120)
+        self.root.bind("<Escape>", lambda _e: self._scena_impostazioni())
         if not moz:
-            self._testo(34, 176, "MozJPEG crea immagini molto più leggere a parità di nitidezza.",
-                        FONT_S, c["mut"], width=312)
-            self.root.bind("<Escape>", lambda _e: self._scena_impostazioni())
+            self._testo(CX, 176, "MozJPEG crea immagini molto più leggere a parità di nitidezza.",
+                        FONT_S, c["mut"], width=CW)
             return
 
         q = _limita(self.cfg.get("moz_qualita"), 10, 90, 30)
         sc = _limita(self.cfg.get("moz_scala"), 50, 100, 100)
-        t_q = self._testo(34, 176, f"Qualità: {q}", FONT)
-        self._cursore(34, 200, 312, 10, 90, q, 5,
+        t_q = self._testo(CX, 176, f"Qualità: {q}", FONT)
+        self._cursore(CX, 200, CW, 10, 90, q, 5,
                       lambda v: self.cv.itemconfig(t_q, text=f"Qualità: {v}"),
                       lambda v: self._salva_moz("moz_qualita", v))
-        t_s = self._testo(34, 244, f"Dimensione: {sc}%", FONT)
-        self._cursore(34, 268, 312, 50, 100, sc, 5,
+        t_s = self._testo(CX, 244, f"Dimensione: {sc}%", FONT)
+        self._cursore(CX, 268, CW, 50, 100, sc, 5,
                       lambda v: self.cv.itemconfig(t_s, text=f"Dimensione: {v}%"),
                       lambda v: self._salva_moz("moz_scala", v))
 
-        self._etichetta(34, 312, "Colori")
-        self._pillole(34, 334, ["4:2:0", "4:4:4"], "4:4:4" if self.cfg.get("moz_444") else "4:2:0",
+        self._etichetta(CX, 312, "Colori")
+        self._pillole(CX, 334, ["4:2:0", "4:4:4"], "4:4:4" if self.cfg.get("moz_444") else "4:2:0",
                       self._imposta_444, w=96)
-        self._testo(34, 384, "Per il testo piccolo: qualità 30, dimensione 100%, 4:4:4.", FONT_S, c["mut"], width=312)
+        self._testo(CX, 384, "Per il testo piccolo: qualità 30, dimensione 100%, 4:4:4.", FONT_S, c["mut"], width=CW)
         if cjpeg_percorso() is None:
-            self._testo(34, 424, "MozJPEG non è incluso in questa copia: userò il metodo standard.",
-                        FONT_S, c["err"], width=312)
-        self.root.bind("<Escape>", lambda _e: self._scena_impostazioni())
+            self._testo(CX, 424, "MozJPEG non è incluso in questa copia: userò il metodo standard.",
+                        FONT_S, c["err"], width=CW)
 
     def _salva_moz(self, chiave, valore):
         self.cfg[chiave] = int(valore)
@@ -4731,7 +4780,7 @@ class App:
         metti(self._testo(ax, 236, self._ellissi(info["nome"], aw, FONT_B), FONT_B))
         righe = [("Passi", str(info["passi"])),
                  ("Creata", data_breve(info["creato"])),
-                 ("Qualità", (info["modalita"] or "—") + ("  ·  VM" if info["vm"] else "")),
+                 ("Qualità", (info["modalita"] or "—") + ("  ·  avanzata" if info["vm"] else "")),
                  ("Peso", formatta_dim(info["peso"]))]
         for i, (k_, v_) in enumerate(righe):
             y = 262 + i * 20
@@ -5036,7 +5085,7 @@ class App:
                 nome_modo = next(iter(attive))
         vm = bool(dati.get("vm")) and bool(self.cfg.get("modalita_vm", False))  # un progetto VM riprende come VM
         self.rec = Registratore(d, nome_modo, attive[nome_modo], self.cfg, esistente=dati,
-                             filtro=self._filtro_vm() if vm else dict(self.filtro_app), vm=vm)
+                             filtro=dict(self.filtro_app), vm=vm)
         self.in_chiusura = False
         try:
             self.rec.avvia()
@@ -5048,11 +5097,6 @@ class App:
         self._poll()
 
     # ---- avvio registrazione ----
-    @staticmethod
-    def _filtro_vm() -> dict:
-        """In modalità VM si registrano solo i programmi per macchine virtuali."""
-        return {"modo": "solo", "app": sorted(VM_PROGRAMMI)}
-
     def _avvia(self, vm=False):
         if self.rec is not None or self.scena != "avvio":
             return
@@ -5074,7 +5118,7 @@ class App:
         nome_modo = self.var_modo
         vm = bool(vm and self.cfg.get("modalita_vm", False))
         self.rec = Registratore(cartella, nome_modo, modalita_attive(self.cfg)[nome_modo], self.cfg,
-                             filtro=self._filtro_vm() if vm else dict(self.filtro_app), vm=vm)
+                             filtro=dict(self.filtro_app), vm=vm)
         self.in_chiusura = False
         try:
             self.rec.avvia()
