@@ -23,7 +23,8 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 
 ## Novità della versione 2.4
 - **Sezioni**: per raggruppare le registrazioni (una materia, un progetto…). Sono **cartelle vere** dentro la cartella dei progetti (`Registratore Azioni/Sezione/Progetto`), con nome e colore a scelta; i progetti già esistenti restano in «Senza sezione». Dalla nuova **barra laterale** (Home · Sezioni · Impostazioni) si creano, si rinominano, si colorano, si eliminano (solo se vuote) e si spostano le registrazioni con **Sposta in…**; **Importa…** copia dentro una sezione una registrazione che sta altrove. Nella schermata iniziale compare il campo **Sezione** (solo se ne esiste almeno una).
-- **Finestra più larga** con barra laterale: Home, Sezioni e Impostazioni.
+- **Finestra più larga** con barra laterale: Home, Sezioni e Impostazioni. Il contenuto resta sempre centrato, a qualsiasi dimensione (anche a schermo intero); passando da una schermata all'altra la pagina non «lampeggia» più (si disegna la nuova prima di togliere la vecchia).
+- **Impostazioni → Finestra → Reimposta**: riporta solo dimensione, posizione e menu laterale a come sono all'inizio, senza toccare le altre impostazioni.
 - I **backup** ricordano la sezione e, ripristinati, tornano al loro posto. **Salva copia** nella pagina HTML trova il progetto anche dentro una sezione.
 - **Macchine virtuali**: se la VM «cattura» il mouse (Windows tiene il cursore chiuso nella finestra) il riquadro del clic non viene disegnato nel punto sbagliato e il passo dice «dentro la macchina virtuale». Se la barretta compare negli screenshot nonostante «Nascondi barra», il programma lo nota e la copre.
 
