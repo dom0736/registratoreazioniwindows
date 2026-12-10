@@ -3972,7 +3972,7 @@ class App:
         chiusa = not bool(self.cfg.get("barra_chiusa", False))
         self.cfg["barra_chiusa"] = chiusa
         salva_config(self.cfg)
-        self._anim_forza = True
+        self._anim_forza = False  # niente dissolvenza del contenuto: cambia solo la barra, il resto non deve sfarfallare
         def cambia():
             vecchia = LARG_LATERALE
             imposta_barra(chiusa)
