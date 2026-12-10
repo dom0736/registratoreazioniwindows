@@ -11,7 +11,7 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 - Si apre da **Impostazioni → Demo interattiva → Apri**, dal pulsante ▶ in alto nella Guida e dai pulsanti «Guarda la demo» di ogni sezione della Guida.
 - Alla **prima volta** che si apre il programma compare «Sembra la tua prima volta qui» con **Guarda la demo** o **Salta**. Non torna più.
 
-## Novità della versione 2.5
+## Novità della versione 2.8
 - **Avvia registrazione avanzata** (prima «VM»): se in Impostazioni accendi «Modalità avanzata», sotto **Avvia registrazione** compare un secondo tasto. Fa come la registrazione normale e in più guarda lo schermo: ogni volta che cambia e si ferma salva un passo **«Schermata cambiata»**, anche senza che tu tocchi niente. Serve con le macchine virtuali, che «prendono» mouse e tastiera e a Windows non fanno arrivare i clic. Rispetta «Cosa registrare»; se in primo piano c'è una VM, lo screenshot è della sua finestra. Per spegnere i passi «Schermata cambiata»: `"vm_osserva": false` in `config.json`.
 - **Finestra sempre della stessa altezza** in tutte le schermate larghe: se il contenuto non ci sta si scorre con la rotellina. 
 - **Barra laterale ripensata**: senza logo né nome; il tondo con le tre lineette in alto la chiude (restano le icone) e la riapre, e la scelta si ricorda. **Guida** e **Segnala** in basso hanno icona e grafica come le altre voci.
@@ -24,6 +24,7 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 ## Novità della versione 2.4
 - **Sezioni**: per raggruppare le registrazioni (una materia, un progetto…). Sono **cartelle vere** dentro la cartella dei progetti (`Registratore Azioni/Sezione/Progetto`), con nome e colore a scelta; i progetti già esistenti restano in «Senza sezione». Dalla nuova **barra laterale** (Home · Sezioni · Impostazioni) si creano, si rinominano, si colorano, si eliminano (solo se vuote) e si spostano le registrazioni con **Sposta in…**; **Importa…** copia dentro una sezione una registrazione che sta altrove. Nella schermata iniziale compare il campo **Sezione** (solo se ne esiste almeno una).
 - **Finestra più larga** con barra laterale: Home, Sezioni e Impostazioni. Il contenuto resta sempre centrato, a qualsiasi dimensione (anche a schermo intero); passando da una schermata all'altra la pagina non «lampeggia» più (si disegna la nuova prima di togliere la vecchia).
+- **Aprire/chiudere la barra laterale** non fa più lampeggiare la finestra: non si riapplicano misura e stile a Windows, e le schermate non passano mai dal bianco.
 - **Impostazioni → Finestra → Reimposta**: riporta solo dimensione, posizione e menu laterale a come sono all'inizio, senza toccare le altre impostazioni.
 - I **backup** ricordano la sezione e, ripristinati, tornano al loro posto. **Salva copia** nella pagina HTML trova il progetto anche dentro una sezione.
 - **Macchine virtuali**: se la VM «cattura» il mouse (Windows tiene il cursore chiuso nella finestra) il riquadro del clic non viene disegnato nel punto sbagliato e il passo dice «dentro la macchina virtuale». Se la barretta compare negli screenshot nonostante «Nascondi barra», il programma lo nota e la copre.
