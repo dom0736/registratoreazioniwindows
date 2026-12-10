@@ -16,6 +16,8 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 - **Finestra sempre della stessa altezza** in tutte le schermate larghe: se il contenuto non ci sta si scorre con la rotellina. 
 - **Barra laterale ripensata**: senza logo né nome; il tondo con le tre lineette in alto la chiude (restano le icone) e la riapre, e la scelta si ricorda. **Guida** e **Segnala** in basso hanno icona e grafica come le altre voci.
 - **«Cosa registrare», «Backup» e «Compressione JPEG»** si aprono nella stessa finestra larga, con la barra laterale: la finestra non cambia più misura. Quando una schermata scorre (schermi bassi) scorrono anche i riquadri di sfondo, non solo il testo.
+- **Finestra ridimensionabile e a tutto schermo**: puoi allargarla, allungarla o ingrandirla con il pulsante di Windows. Mai sotto la misura attuale; il contenuto resta centrato e non esce mai dai bordi. Il menu chiuso/aperto non cambia la misura della finestra.
+- Menu: un pulsante a pillola in alto («✕ Chiudi» a destra, solo ☰ quando è chiuso). In una sezione vuota, «Sicuro? Elimina» non copre più «Modifica». «Sezione» nella Home occupa tutta la larghezza.
 - **Animazioni** (senza più il lampo prima che parta): cambiando schermata (o chiudendo/aprendo la barra) il contenuto compare con una breve dissolvenza e un piccolo scorrimento verso l'alto (0,2 secondi). Per spegnerle: `"animazioni": false` in `config.json`.
 - **Elenco delle registrazioni più ordinato**: a sinistra solo i nomi, a destra una scheda con anteprima, passi, data, qualità e peso della registrazione scelta.
 
