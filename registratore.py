@@ -82,6 +82,7 @@ PASSI_ALTEZZA = 12 + PASSI_RIGHE * PASSI_RIGA + 16  # spazio sotto la barra (rig
 H_FISSA = 560                           # altezza di tutte le schermate larghe: non cambia da una all'altra
 LARG_APERTA, LARG_CHIUSA = 150, 64       # barra laterale a sinistra: aperta (icone e nomi) o chiusa (solo icone)
 LARG_LATERALE = LARG_APERTA              # larghezza attuale (la cambia imposta_barra)
+EXTRA_W = 0                              # quanto la finestra è più larga del minimo (la sceglie l'utente)
 LARG_PAG = LARG_LATERALE + 570           # larghezza della finestra larga
 CX, CW = LARG_LATERALE + 36, 500         # dove comincia e quanto è largo il contenuto (a destra restano 34)
 COL_B = 282                              # seconda colonna dei campi affiancati (la prima parte da CX)
@@ -94,10 +95,22 @@ ANIM_SCARTO = 14     # di quanto sale il contenuto (punti)
 
 def imposta_barra(chiusa: bool):
     """Barra laterale chiusa o aperta: il contenuto e la finestra si spostano di conseguenza."""
-    global LARG_LATERALE, LARG_PAG, CX
+    global LARG_LATERALE
     LARG_LATERALE = LARG_CHIUSA if chiusa else LARG_APERTA
-    LARG_PAG = LARG_LATERALE + 570
-    CX = LARG_LATERALE + 36
+    _ricalcola_larghezze()
+
+
+def _ricalcola_larghezze():
+    global LARG_PAG, CX
+    LARG_PAG = LARG_LATERALE + 570 + EXTRA_W
+    CX = LARG_LATERALE + 36 + EXTRA_W // 2   # il contenuto (largo 500) resta al centro dello spazio
+
+
+def imposta_extra(w: int):
+    """Finestra più larga del minimo: il contenuto si centra."""
+    global EXTRA_W
+    EXTRA_W = max(0, int(w))
+    _ricalcola_larghezze()
 
 
 def risorsa(nome: str) -> Path:
@@ -3283,6 +3296,9 @@ def icona_nav(nome: str, dim: int, colore) -> Image.Image:
     elif nome == "menu":  # tre lineette
         for y_ in (7, 12, 17):
             d.line(P((4.5, y_), (19.5, y_)), fill=col, width=sp)
+    elif nome == "x":  # croce: chiude il menu
+        d.line(P((6.5, 6.5), (17.5, 17.5)), fill=col, width=sp)
+        d.line(P((17.5, 6.5), (6.5, 17.5)), fill=col, width=sp)
     elif nome == "chiudi":  # freccia verso sinistra: chiude la barra
         d.line(P((14.5, 6), (8.5, 12), (14.5, 18)), fill=col, width=sp, joint="curve")
     elif nome == "apri":    # freccia verso destra: apre la barra
@@ -3441,6 +3457,7 @@ class App:
         self.root.title(APP)
         self.root.resizable(False, False)
         self.root.protocol("WM_DELETE_WINDOW", self._chiudi)
+        self.root.bind("<Configure>", self._su_configure)
         self.root.report_callback_exception = self._errore_tk
         self.root.bind("<F1>", self._guida)  # solo se la finestra ha il focus; ignorato durante la registrazione
         try:  # schermi HiDPI: i pixel del disegno seguono la scala di Windows
@@ -3538,9 +3555,40 @@ class App:
             pass
         self._senza_bordo = senza_bordo
 
-    def _h_vis(self) -> int:
-        """Altezza (fissa) delle schermate larghe; su schermi bassi si riduce e il contenuto scorre."""
+    def _h_base(self) -> int:
+        """Altezza minima delle schermate larghe; su schermi bassi si riduce e il contenuto scorre."""
         return min(H_FISSA, max(440, int(self.root.winfo_screenheight() / self.k) - 130))
+
+    def _h_vis(self) -> int:
+        """Altezza delle schermate larghe: il minimo più quanto l'utente ha ingrandito la finestra."""
+        return self._h_base() + getattr(self, "extra_h", 0)
+
+    def _su_configure(self, e):
+        """L'utente trascina il bordo o ingrandisce la finestra: dopo una breve pausa si ridisegna a quella misura."""
+        if e.widget is not self.root or self.scena not in SCENE_ANIMATE or self._senza_bordo:
+            return
+        job = getattr(self, "_cfg_job", None)
+        if job:
+            try:
+                self.root.after_cancel(job)
+            except Exception:
+                pass
+        self._cfg_job = self.root.after(90, self._ridimensiona)
+
+    def _ridimensiona(self):
+        global EXTRA_W
+        self._cfg_job = None
+        if self.scena not in SCENE_ANIMATE or self._senza_bordo:
+            return
+        w = round(self.root.winfo_width() / self.k)
+        h = round(self.root.winfo_height() / self.k)
+        ew = max(0, w - (LARG_LATERALE + 570))
+        eh = max(0, h - self._h_base())
+        if abs(ew - EXTRA_W) <= 2 and abs(eh - getattr(self, "extra_h", 0)) <= 2:
+            return  # è la misura che abbiamo già (o un arrotondamento)
+        imposta_extra(ew)
+        self.extra_h = eh
+        self._ridisegna()
 
     def _scena(self, nome, w, h, pos=None, senza_bordo=False):
         """Svuota la finestra e prepara lo sfondo nuovo di w x h."""
@@ -3574,11 +3622,21 @@ class App:
         self.w, self.h = w, h
         self._rr_log = []
         self._modo_finestra(senza_bordo)
+        larga = nome in SCENE_ANIMATE and not senza_bordo
+        try:
+            if larga:  # le schermate larghe si possono ingrandire (anche a tutto schermo); mai sotto la misura minima
+                self.root.resizable(True, True)
+                self.root.minsize(self._px(LARG_LATERALE + 570), self._px(self._h_base()))
+            else:
+                self.root.minsize(1, 1)
+                self.root.resizable(False, False)
+            self.root.configure(bg=self.c["grad"][0])
+        except tk.TclError:
+            pass
         self._posiziona(W, H, pos)
-        dim = (W, H, bool(senza_bordo))
-        if dim != getattr(self, "_dim_prec", None):
-            self.root.update_idletasks()   # solo se la finestra cambia: ridisegnare a vuoto ogni volta fa lampeggiare
-            self._dim_prec = dim
+        if bool(senza_bordo) != getattr(self, "_bordo_prec", None):
+            self.root.update_idletasks()   # solo se cambia il tipo di finestra: ridisegnare a vuoto fa lampeggiare
+            self._bordo_prec = bool(senza_bordo)
         hw = hwnd_finestra(self.root)
         if senza_bordo:
             arrotonda_finestra(hw, W, H, min(H, self._px(40)))
@@ -3601,6 +3659,11 @@ class App:
                 x, y = sw - W - self._px(24), self._px(10)
             x, y = max(0, min(x, sw - W)), max(0, min(y, sh - H))
         else:  # resta dov'e'
+            try:
+                if r.state() == "zoomed":
+                    return  # finestra a tutto schermo: la misura la decide Windows
+            except tk.TclError:
+                pass
             m = re.match(r"\d+x\d+([+-]\d+)([+-]\d+)", r.geometry())
             x, y = (int(m.group(1)), int(m.group(2))) if m else (100, 100)
             x, y = max(0, min(x, sw - W)), max(0, min(y, sh - H))
@@ -3804,11 +3867,11 @@ class App:
         chiusa = bool(self.cfg.get("barra_chiusa", False))
         self.cv.create_line(px(L), 0, px(L), px(self.h), fill=c["linea"])
 
-        def voce(y, chiave, testo, cmd, on=False, h=40, font=FONT, pieno=False):
+        def voce(y, chiave, testo, cmd, on=False, h=40, font=FONT, pieno=False, destra=False):
             """Una riga della barra: icona (e nome, se la barra è aperta) con il passaggio del mouse."""
             W_, H_ = px(L - 24), px(h)
-            vuoto = self._foto(_capa_rr(W_, H_, px(14 if pieno else 12), *((c["vetro"], c["vetro_bordo"]) if pieno else ())))
-            passa = self._foto(_capa_rr(W_, H_, px(14 if pieno else 12), c["vetro_hover"] if pieno else c["vetro"],
+            vuoto = self._foto(_capa_rr(W_, H_, px(h / 2 if pieno else 12), *((c["vetro"], c["vetro_bordo"]) if pieno else ())))
+            passa = self._foto(_capa_rr(W_, H_, px(h / 2 if pieno else 12), c["vetro_hover"] if pieno else c["vetro"],
                                         c["vetro_bordo"] if pieno else None))
             attivo = self._foto(_capa_rr(W_, H_, px(12), c["vetro_hover"], c["vetro_bordo"]))
             it = self.cv.create_image(px(12), px(y), image=attivo if on else vuoto, anchor="nw")
@@ -3818,7 +3881,10 @@ class App:
             parti = [it, ic]
             tx = None
             if not chiusa:
-                tx = self._testo(54, y + h / 2, testo, FONT_B if on else font, c["fg"] if on else c["mut"], anchor="w")
+                if destra:  # il testo tutto a destra
+                    tx = self._testo(L - 12 - 20, y + h / 2, testo, font, c["fg"], anchor="e")
+                else:
+                    tx = self._testo(54, y + h / 2, testo, FONT_B if on else font, c["fg"] if on else c["mut"], anchor="w")
                 parti.append(tx)
             if on:
                 self.cv.create_image(px(12), px(y + h / 2 - 9), image=self._foto(
@@ -3842,7 +3908,7 @@ class App:
             self._mani(tuple(parti), entra=entra, esce=esce, click=lambda _e, f=cmd: f())
 
         # in alto: pulsante con gli angoli smussati. Aperto: «Chiudi menu»; chiuso: solo l'icona (apre il menu)
-        voce(16, "menu", "Chiudi menu", self._barra_alterna, h=42, font=FONT_B, pieno=True)
+        voce(16, "menu" if chiusa else "x", "Chiudi", self._barra_alterna, h=42, font=FONT_B, pieno=True, destra=True)
 
         voci = (("home", "Home", self._scena_avvio), ("sezioni", "Sezioni", self._scena_sezioni),
                 ("impostazioni", "Impostazioni", self._scena_impostazioni))
@@ -3864,6 +3930,17 @@ class App:
         if self.rec is not None or self.scena == "rec":
             return
         chiusa = not bool(self.cfg.get("barra_chiusa", False))
+        self.cfg["barra_chiusa"] = chiusa
+        salva_config(self.cfg)
+        self._anim_forza = True
+        def cambia():
+            vecchia = LARG_LATERALE
+            imposta_barra(chiusa)
+            imposta_extra(EXTRA_W + vecchia - LARG_LATERALE)  # la finestra non cambia misura: cambia lo spazio vuoto
+        self._ridisegna(prima=cambia)
+
+    def _ridisegna(self, prima=None):
+        """Rifà la schermata larga che si sta guardando (stesso contenuto, nuova misura), senza perdere la scelta fatta."""
         s_ = self.scena
         sel = 0
         testo_nome = None
@@ -3871,14 +3948,16 @@ class App:
             if s_ == "progetti":
                 cur = self.lb.curselection()
                 sel = int(cur[0]) if cur else 0
+            elif s_ == "backup":
+                sel = int(self.lb_bk.curselection()[0])
             elif s_ == "sezione_nome":
                 testo_nome = self.var_sez.get()
+            elif s_ == "app":
+                self._app_tmp = self._leggi_filtro_tmp()
         except Exception:
             pass
-        self.cfg["barra_chiusa"] = chiusa
-        salva_config(self.cfg)
-        imposta_barra(chiusa)
-        self._anim_forza = True
+        if prima:
+            prima()
         if s_ == "sezioni":
             self._scena_sezioni()
         elif s_ == "impostazioni":
@@ -3888,12 +3967,8 @@ class App:
         elif s_ == "scegli":
             self._scena_scegli_sezione(self._sc_modo, self._sc_prog)
         elif s_ == "app":
-            self._scena_app(self._leggi_filtro_tmp())
+            self._scena_app(getattr(self, "_app_tmp", None) or self._leggi_filtro_tmp())
         elif s_ == "backup":
-            try:
-                sel = int(self.lb_bk.curselection()[0])
-            except Exception:
-                sel = 0
             self._scena_backup(sel=sel)
         elif s_ == "compressione":
             self._scena_compressione()
@@ -4025,9 +4100,9 @@ class App:
         # seconda riga (solo se ci sono sezioni)
         if sezioni:
             self._etichetta(CX, 258, "Sezione")
-            self._aiuto(CX + 262, 265, "sezioni")
+            self._aiuto(CX + CW - 9, 265, "sezioni")
             nome_s = self._sezione_corrente() or "Nessuna"
-            self._bottone(CX, 280, 270, 36, self._ellissi(nome_s, 222, FONT) + "   ›",
+            self._bottone(CX, 280, CW, 36, self._ellissi(nome_s, CW - 60, FONT) + "   ›",
                           lambda: self._scena_scegli_sezione("home"), font=FONT)
 
         self._bottone(CX, 252 + dv, CW, 50, "Avvia registrazione", self._avvia, primario=True)
@@ -4704,9 +4779,11 @@ class App:
             f = tkfont.Font(font=FONT_S)
             for testo, cmd in reversed(azioni):
                 t = self._link(x, 90, testo, cmd, anchor="ne")
+                larg = f.measure(testo)
                 if testo == "Elimina":
                     self._tx_elimina = t
-                x -= f.measure(testo) / self.k + 18
+                    larg = f.measure("Sicuro? Elimina")  # il testo si allunga a sinistra al secondo clic
+                x -= larg / self.k + 18
 
         lb = self._lista(124, 220, x=XL + 6, w=WL - 32)
         for d in self._progetti:
