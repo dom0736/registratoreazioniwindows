@@ -3466,6 +3466,7 @@ class App:
             self.k = 1.0
         self.cv = tk.Canvas(self.root, highlightthickness=0, bd=0)
         self.cv.pack(fill="both", expand=True)
+        self._vecchi_cv = []     # canvas delle schermate sostituite, da eliminare appena la nuova è a video
         self._barre = []         # barre di scorrimento della scena corrente
         self._barra_att = None   # quella che si sta trascinando
         self.cv.bind("<Button-1>", self._barre_premi, add="+")
@@ -3555,6 +3556,28 @@ class App:
             pass
         self._senza_bordo = senza_bordo
 
+    def _nuovo_canvas(self):
+        cv = tk.Canvas(self.root, highlightthickness=0, bd=0)
+        cv.place(x=0, y=0, relwidth=1, relheight=1)
+        cv.bind("<Button-1>", self._barre_premi, add="+")
+        cv.bind("<B1-Motion>", self._barre_muovi, add="+")
+        cv.bind("<ButtonRelease-1>", self._barre_rilascia, add="+")
+        return cv
+
+    def _butta_vecchi(self):
+        """Toglie i canvas delle schermate già sostituite (e i loro Entry/liste)."""
+        vecchi, self._vecchi_cv = self._vecchi_cv, []
+        for cv, widgets in vecchi:
+            for wd in widgets:
+                try:
+                    wd.destroy()
+                except Exception:
+                    pass
+            try:
+                cv.destroy()
+            except Exception:
+                pass
+
     def _h_base(self) -> int:
         """Altezza minima delle schermate larghe; su schermi bassi si riduce e il contenuto scorre."""
         return min(H_FISSA, max(440, int(self.root.winfo_screenheight() / self.k) - 130))
@@ -3602,11 +3625,22 @@ class App:
             # In coda PRIMA che il canvas chieda di ridisegnarsi: così la dissolvenza parte prima che la schermata
             # nuova venga mai mostrata intera (altrimenti si vede un lampo e poi parte l'animazione).
             self.root.after_idle(lambda t=self._anim_tok: self._anim_entra(t))
-        for wd in self._widgets:
-            try:
-                wd.destroy()
-            except Exception:
-                pass
+        self._butta_vecchi()
+        doppio = bool(nome in SCENE_ANIMATE and not senza_bordo and prima_scena in SCENE_ANIMATE
+                      and not self._senza_bordo)
+        if doppio:
+            # Si disegna su un canvas nuovo, messo sopra quello vecchio: il vecchio resta visibile finché il nuovo
+            # non è pronto, quindi non c'è mai un momento «vuoto» (era quello a lampeggiare).
+            self._vecchi_cv.append((self.cv, list(self._widgets)))
+            self.cv = self._nuovo_canvas()
+            self.root.after(120, self._butta_vecchi)
+        else:
+            for wd in self._widgets:
+                try:
+                    wd.destroy()
+                except Exception:
+                    pass
+            self.cv.delete("all")
         self._widgets, self._refs = [], []
         self._barre, self._barra_att = [], None
         for ev in ("<Return>", "<Escape>"):
@@ -3615,7 +3649,6 @@ class App:
             self.root.unbind_all("<MouseWheel>")
         except Exception:
             pass
-        self.cv.delete("all")
         W, H = self._px(w), self._px(h)
         self.cv.config(width=W, height=H, bg=self.c["grad"][0], cursor="")
         self.base = img_sfondo(W, H, self.c)
@@ -3623,26 +3656,33 @@ class App:
         self._rr_log = []
         self._modo_finestra(senza_bordo)
         larga = nome in SCENE_ANIMATE and not senza_bordo
-        try:
-            if larga:  # le schermate larghe si possono ingrandire (anche a tutto schermo); mai sotto la misura minima
-                self.root.resizable(True, True)
-                self.root.minsize(self._px(LARG_LATERALE + 570), self._px(self._h_base()))
-            else:
-                self.root.minsize(1, 1)
-                self.root.resizable(False, False)
-            self.root.configure(bg=self.c["grad"][0])
-        except tk.TclError:
-            pass
+        chiave_wm = (larga, self._px(LARG_LATERALE + 570), self._px(self._h_base()), self.c["grad"][0])
+        if chiave_wm != getattr(self, "_wm_prec", None):
+            self._wm_prec = chiave_wm
+            try:
+                if larga:  # le schermate larghe si possono ingrandire (anche a tutto schermo); mai sotto il minimo
+                    self.root.resizable(True, True)
+                    self.root.minsize(chiave_wm[1], chiave_wm[2])
+                else:
+                    self.root.minsize(1, 1)
+                    self.root.resizable(False, False)
+                self.root.configure(bg=self.c["grad"][0])
+            except tk.TclError:
+                pass
         self._posiziona(W, H, pos)
         if bool(senza_bordo) != getattr(self, "_bordo_prec", None):
             self.root.update_idletasks()   # solo se cambia il tipo di finestra: ridisegnare a vuoto fa lampeggiare
             self._bordo_prec = bool(senza_bordo)
         hw = hwnd_finestra(self.root)
         if senza_bordo:
+            self._titolo_prec = None
             arrotonda_finestra(hw, W, H, min(H, self._px(40)))
         else:
-            togli_arrotondamento(hw)
-            colora_titolo(hw, _rgb(self.c["grad"][0]), _rgb(self.c["fg"]), self.tema == "scuro")
+            chiave_t = (hw, self.tema, self.c["grad"][0])
+            if chiave_t != getattr(self, "_titolo_prec", None):  # ogni volta ridisegnerebbe la barra del titolo
+                self._titolo_prec = chiave_t
+                togli_arrotondamento(hw)
+                colora_titolo(hw, _rgb(self.c["grad"][0]), _rgb(self.c["fg"]), self.tema == "scuro")
 
     def _posiziona(self, W, H, pos):
         r = self.root
@@ -4059,7 +4099,7 @@ class App:
         self._righe_msg = righe
         vm_on = bool(self.cfg.get("modalita_vm", False))  # attivata in Impostazioni: compare «Avvia registrazione avanzata»
         sezioni = elenca_sezioni(self._radice())          # se non ce n'è nessuna, il campo «Sezione» non si vede
-        dv = 76 if sezioni else 0     # seconda riga (Sezione) solo se ci sono sezioni
+        dv = 90 if sezioni else 0     # seconda riga (Sezione) solo se ci sono sezioni
         dm = 52 if vm_on else 0       # spazio per il tasto «Avvia registrazione avanzata»
         y_msg = 356 + dv + dm
         tot = max(440, y_msg + 14 * righe + 50)
@@ -4258,7 +4298,7 @@ class App:
         avviso = ("Se lo spegni, le lettere che digiti non vengono salvate: nei passi e in «Cerca» "
                   "ci saranno solo pallini (•••) e dopo non si potranno più recuperare.")
         righe_av = self._righe_testo(avviso, X1 - X0) if conf else 0
-        altezze = (80, 62, 62, 42 + 15 * righe_av + 58 if conf else 62, 62, 86, 62, 62, 62)
+        altezze = (80, 62, 62, 42 + 15 * righe_av + 58 if conf else 62, 62, 86, 62, 62, 62, 70)
         tot = 96 + sum(altezze) + 36
         vis = self._h_vis()  # altezza fissa; su schermi bassi lascia posto a barra del titolo e Start
         self._scena("impostazioni", W_, vis)
@@ -4269,11 +4309,11 @@ class App:
         for h in altezze:
             ys.append(ys[-1] + h)
         self._pannello_laterale()
-        self._rr(CX, ys[0], W_ - 34, ys[-1], 18, c["card"], c["card_bordo"])
+        self._rr(CX, ys[0], CX + CW, ys[-1], 18, c["card"], c["card_bordo"])
         self._sfondo_pronto()
         self._navigazione("impostazioni")
 
-        self._aiuto(W_ - 43, 31, "impostazioni")
+        self._aiuto(CX + CW - 9, 31, "impostazioni")
         self._testo(CX, 46, "Impostazioni", FONT_T)
         for y in ys[1:-1]:
             self.cv.create_line(self._px(X0), self._px(y), self._px(X1), self._px(y), fill=c["linea"])
@@ -4336,8 +4376,28 @@ class App:
 
         self._testo(X0, riga_y(8), "Demo interattiva", FONT, anchor="w")
         self._bottone(X1 - 130, riga_y(8) - 17, 130, 34, "Apri   ›", self._demo, font=FONT)
+
+        # se la finestra si perde (troppo grande, fuori dallo schermo, menu chiuso) basta questo
+        self._testo(X0, ys[9] + 16, "Finestra", FONT)
+        self._testo(X0, ys[9] + 38, "Dimensione, posizione e menu come all'inizio.", FONT_S, c["mut"], width=X1 - X0 - 150)
+        self._bottone(X1 - 130, riga_y(9) - 17, 130, 34, "Reimposta", self._reimposta_finestra, font=FONT)
         self.root.bind("<Escape>", lambda _e: self._scena_avvio())
         self._scorri_scena(tot, vis, self._imp_y if era_qui else 0)
+
+    def _reimposta_finestra(self):
+        """Riporta la finestra come all'inizio (misura, posizione, menu aperto). Non tocca nient'altro."""
+        try:
+            self.root.state("normal")
+        except tk.TclError:
+            pass
+        self.cfg["barra_chiusa"] = False
+        salva_config(self.cfg)
+        imposta_barra(False)
+        imposta_extra(0)
+        self.extra_h = 0
+        self._anim_forza = True
+        self._scena_impostazioni()
+        self._posiziona(self._px(self.w), self._px(self.h), "centro")
 
     def _scorri_scena(self, tot, vis, y0=0):
         """Se il contenuto è più alto della finestra (schermi bassi), lo si scorre con rotellina e barra a destra."""
