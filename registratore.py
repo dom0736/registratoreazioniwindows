@@ -40,7 +40,7 @@ from pynput.keyboard import Key
 from pynput.mouse import Button
 
 APP = "Registratore Azioni"
-VERSION = "2.9.1"
+VERSION = "2.9.2"
 EMAIL = "domenico.castaldod29@gmail.com"
 
 # Coordinate del mouse e pixel dello schermo devono coincidere (schermi HiDPI)
@@ -4403,7 +4403,7 @@ class App:
 
     def _scorri_scena(self, tot, vis, y0=0):
         """Se il contenuto è più alto della finestra (schermi bassi), lo si scorre con rotellina e barra a destra."""
-        if tot <= vis:
+        if tot <= vis + 32:   # sforamento minimo (solo il margine in fondo): niente barra, non vale la pena scorrere
             self._imp_y = 0
             return
         # I riquadri disegnati nello sfondo non scorrerebbero: li rifaccio come immagini a parte (che scorrono),
