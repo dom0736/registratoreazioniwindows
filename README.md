@@ -7,23 +7,26 @@ e alla fine crea una pagina HTML con tutti i passi, le descrizioni modificabili 
 Nato per rivedere a casa le lezioni di Cisco Packet Tracer, funziona con qualsiasi programma.
 
 ## Demo interattiva
-Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni (come si usa, un solo programma, barretta, pagina HTML, riprendere, backup, impostazioni, avanzate). Aprendone una, il programma si muove da solo in finestre simulate e ogni passo viene spiegato: si clicca sull'elemento che lampeggia, oppure si preme Avanti, senza registrare niente.
+Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni (come si usa, un solo programma, registrazione avanzata, barretta, pagina HTML, sezioni, riprendere, backup, impostazioni, finestra e menu, avanzate). Aprendone una, il programma si muove da solo in finestre simulate e ogni passo viene spiegato: si clicca sull'elemento che lampeggia, oppure si preme Avanti, senza registrare niente.
 - Si apre da **Impostazioni → Demo interattiva → Apri**, dal pulsante ▶ in alto nella Guida e dai pulsanti «Guarda la demo» di ogni sezione della Guida.
 - Alla **prima volta** che si apre il programma compare «Sembra la tua prima volta qui» con **Guarda la demo** o **Salta**. Non torna più.
 
-## Novità della versione 2.8
+## Novità della versione 2.9.1
 - **Avvia registrazione avanzata** (prima «VM»): se in Impostazioni accendi «Modalità avanzata», sotto **Avvia registrazione** compare un secondo tasto. Fa come la registrazione normale e in più guarda lo schermo: ogni volta che cambia e si ferma salva un passo **«Schermata cambiata»**, anche senza che tu tocchi niente. Serve con le macchine virtuali, che «prendono» mouse e tastiera e a Windows non fanno arrivare i clic. Rispetta «Cosa registrare»; se in primo piano c'è una VM, lo screenshot è della sua finestra. Per spegnere i passi «Schermata cambiata»: `"vm_osserva": false` in `config.json`.
 - **Finestra sempre della stessa altezza** in tutte le schermate larghe: se il contenuto non ci sta si scorre con la rotellina. 
 - **Barra laterale ripensata**: senza logo né nome; il tondo con le tre lineette in alto la chiude (restano le icone) e la riapre, e la scelta si ricorda. **Guida** e **Segnala** in basso hanno icona e grafica come le altre voci.
 - **«Cosa registrare», «Backup» e «Compressione JPEG»** si aprono nella stessa finestra larga, con la barra laterale: la finestra non cambia più misura. Quando una schermata scorre (schermi bassi) scorrono anche i riquadri di sfondo, non solo il testo.
 - **Finestra ridimensionabile e a tutto schermo**: puoi allargarla, allungarla o ingrandirla con il pulsante di Windows. Mai sotto la misura attuale; il contenuto resta centrato e non esce mai dai bordi. Il menu chiuso/aperto non cambia la misura della finestra.
 - Menu: un pulsante a pillola in alto («✕ Chiudi» a destra, solo ☰ quando è chiuso). In una sezione vuota, «Sicuro? Elimina» non copre più «Modifica». «Sezione» nella Home occupa tutta la larghezza.
-- **Animazioni** (senza più il lampo prima che parta): cambiando schermata (o chiudendo/aprendo la barra) il contenuto compare con una breve dissolvenza e un piccolo scorrimento verso l'alto (0,2 secondi). Per spegnerle: `"animazioni": false` in `config.json`.
+- **Animazioni** (senza più il lampo prima che parta): cambiando schermata il contenuto compare con una breve dissolvenza e un piccolo scorrimento verso l'alto (0,2 secondi). Per spegnerle: `"animazioni": false` in `config.json`.
 - **Elenco delle registrazioni più ordinato**: a sinistra solo i nomi, a destra una scheda con anteprima, passi, data, qualità e peso della registrazione scelta.
 
 ## Novità della versione 2.4
 - **Sezioni**: per raggruppare le registrazioni (una materia, un progetto…). Sono **cartelle vere** dentro la cartella dei progetti (`Registratore Azioni/Sezione/Progetto`), con nome e colore a scelta; i progetti già esistenti restano in «Senza sezione». Dalla nuova **barra laterale** (Home · Sezioni · Impostazioni) si creano, si rinominano, si colorano, si eliminano (solo se vuote) e si spostano le registrazioni con **Sposta in…**; **Importa…** copia dentro una sezione una registrazione che sta altrove. Nella schermata iniziale compare il campo **Sezione** (solo se ne esiste almeno una).
 - **Finestra più larga** con barra laterale: Home, Sezioni e Impostazioni. Il contenuto resta sempre centrato, a qualsiasi dimensione (anche a schermo intero); passando da una schermata all'altra la pagina non «lampeggia» più (si disegna la nuova prima di togliere la vecchia).
+- **La demo è stata aggiornata** alla versione attuale: barra laterale, sezioni con elenco e scheda, registrazione avanzata («Schermata cambiata»), Modalità avanzata e Reimposta finestra nelle Impostazioni, e due nuovi argomenti (Registrazione avanzata; Finestra e menu). Nella guida ci sono i pulsanti «Guarda la demo» per ognuno.
+- **Il «?» porta al punto giusto della guida**: per esempio quello accanto a «Avvia registrazione avanzata» apre la guida già sul paragrafo «Registrazione avanzata» (e lo evidenzia un attimo), non più all'inizio della scheda; lo stesso vale per «Sezioni».
+- **Finestra grande = spazio usato**: nelle schermate **Sezioni**, **elenco delle registrazioni** e **scelta sezione** il contenuto occupa tutta la larghezza e l'altezza della finestra. Più cartelle per riga, elenco più alto, scheda con anteprima più grande, pulsanti a tutta larghezza. Home e Impostazioni restano centrate.
 - **Aprire/chiudere la barra laterale** non fa più lampeggiare la finestra: non si riapplicano misura e stile a Windows, e le schermate non passano mai dal bianco.
 - **Impostazioni → Finestra → Reimposta**: riporta solo dimensione, posizione e menu laterale a come sono all'inizio, senza toccare le altre impostazioni.
 - I **backup** ricordano la sezione e, ripristinati, tornano al loro posto. **Salva copia** nella pagina HTML trova il progetto anche dentro una sezione.
