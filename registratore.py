@@ -40,7 +40,7 @@ from pynput.keyboard import Key
 from pynput.mouse import Button
 
 APP = "Registratore Azioni"
-VERSION = "2.8"
+VERSION = "2.9.1"
 EMAIL = "domenico.castaldod29@gmail.com"
 
 # Coordinate del mouse e pixel dello schermo devono coincidere (schermi HiDPI)
@@ -4753,8 +4753,11 @@ class App:
         if sciolti:  # i progetti che stanno fuori da ogni sezione (anche quelli di prima) non si perdono
             schede.insert(0, ("", "Senza sezione", sciolti, "#94a3b8"))
         n_schede = len(schede) + 1  # l'ultima è «Nuova sezione»
-        righe = (n_schede + 2) // 3
-        cw, ch, gap, y0 = 158, 104, 13, 108
+        AX, AW, eh = LARG_LATERALE + 36, CW + EXTRA_W, getattr(self, "extra_h", 0)   # tutta l'area utile, non solo i 500 centrali
+        gap, ch, y0 = 13, 104, 108
+        colonne = max(3, -(-(AW + gap) // (250 + gap)))   # più larga la finestra, più cartelle per riga
+        cw = (AW - gap * (colonne - 1)) / colonne
+        righe = (n_schede + colonne - 1) // colonne
         y_fine = y0 + righe * (ch + gap)
         tot = max(480, y_fine + 76)
         vis = self._h_vis()
@@ -4764,18 +4767,18 @@ class App:
         self._sfondo_pronto()
         self._navigazione("sezioni")
 
-        self._testo(CX, 26, "Sezioni", FONT_T)
-        self._aiuto(CX + CW - 9, 36, "sezioni")
-        self._testo(CX, 58, "Raggruppa le registrazioni, per esempio una materia o un progetto.", FONT_S, c["mut"])
-        self._testo(CX, 84, "Scegli una sezione per aprire le sue registrazioni.", FONT_S, c["mut"])
+        self._testo(AX, 26, "Sezioni", FONT_T)
+        self._aiuto(AX + AW - 9, 36, "sezioni")
+        self._testo(AX, 58, "Raggruppa le registrazioni, per esempio una materia o un progetto.", FONT_S, c["mut"])
+        self._testo(AX, 84, "Scegli una sezione per aprire le sue registrazioni.", FONT_S, c["mut"])
 
         W_, H_ = self._px(cw), self._px(ch)
         n_img = self._foto(_capa_rr(W_, H_, self._px(16), c["card"], c["card_bordo"]))
         h_img = self._foto(_capa_rr(W_, H_, self._px(16), c["vetro_hover"], _rgb(c["acc2"]) + (255,)))
         v_n = self._foto(_capa_rr(W_, H_, self._px(16), None, c["vetro_bordo"]))
         for i in range(n_schede):
-            x = CX + (i % 3) * (cw + gap)
-            y = y0 + (i // 3) * (ch + gap)
+            x = AX + (i % colonne) * (cw + gap)
+            y = y0 + (i // colonne) * (ch + gap)
             nuova = i == n_schede - 1
             it = self.cv.create_image(self._px(x), self._px(y), image=v_n if nuova else n_img, anchor="nw")
             if nuova:
@@ -4798,8 +4801,8 @@ class App:
                                                             self.cv.config(cursor="")),
                        click=cmd)
 
-        self.t_msg = self._testo(CX, y_fine + 6, "", FONT_S, c["ok"], width=CW)
-        self._link(CX, y_fine + 34, "Apri una registrazione da un'altra cartella…", self._altra_cartella)
+        self.t_msg = self._testo(AX, y_fine + 6, "", FONT_S, c["ok"], width=AW)
+        self._link(AX, y_fine + 34, "Apri una registrazione da un'altra cartella…", self._altra_cartella)
         if msg:
             self._msg(msg, ok)
         self.root.bind("<Escape>", lambda _e: self._scena_avvio())
@@ -4822,22 +4825,25 @@ class App:
         titolo = nome or "Senza sezione"
         self.root.title(f"{titolo} · {APP}")
         self._pannello_laterale()
-        XL, WL = CX, 250                 # elenco (solo i nomi)
-        XS, WS = CX + 262, CW - 262      # scheda con le informazioni, a destra
-        self._rr(XL, 118, XL + WL, 350, 12, _rgb(c["campo"]) + (255,), c["campo_bordo"])
-        self._rr(XS, 118, XS + WS, 350, 12, c["card"], c["card_bordo"])
+        AX, AW, eh = LARG_LATERALE + 36, CW + EXTRA_W, getattr(self, "extra_h", 0)   # tutta l'area utile, non solo i 500 centrali
+        HB = 232 + eh                    # altezza dei riquadri: cresce con la finestra
+        WL = 250 + int(EXTRA_W * 0.3)    # elenco (solo i nomi)
+        XL, XS = AX, AX + WL + 12
+        WS = AW - WL - 12                # scheda con le informazioni, a destra
+        self._rr(XL, 118, XL + WL, 118 + HB, 12, _rgb(c["campo"]) + (255,), c["campo_bordo"])
+        self._rr(XS, 118, XS + WS, 118 + HB, 12, c["card"], c["card_bordo"])
         self._sfondo_pronto()
         self._navigazione("sezioni")
 
-        self._link(CX, 22, "‹  Sezioni", self._scena_sezioni, font=FONT)
-        self._aiuto(CX + CW - 9, 30, "sezioni")
-        self._testo(CX, 46, self._ellissi(titolo, CW - 150, FONT_T), FONT_T)
+        self._link(AX, 22, "‹  Sezioni", self._scena_sezioni, font=FONT)
+        self._aiuto(AX + AW - 9, 30, "sezioni")
+        self._testo(AX, 46, self._ellissi(titolo, AW - 150, FONT_T), FONT_T)
         self._progetti = elenca_progetti(cartella)
         n = len(self._progetti)
-        self._etichetta(CX, 90, "1 registrazione" if n == 1 else f"{n} registrazioni")
+        self._etichetta(AX, 90, "1 registrazione" if n == 1 else f"{n} registrazioni")
         if nome:  # «Modifica» ed «Elimina» (solo se è vuota) a destra, sulla riga del conteggio
             azioni = [("Modifica", self._sezione_modifica)] + ([("Elimina", self._sezione_elimina)] if not n else [])
-            x = CX + CW
+            x = AX + AW
             f = tkfont.Font(font=FONT_S)
             for testo, cmd in reversed(azioni):
                 t = self._link(x, 90, testo, cmd, anchor="ne")
@@ -4847,10 +4853,10 @@ class App:
                     larg = f.measure("Sicuro? Elimina")  # il testo si allunga a sinistra al secondo clic
                 x -= larg / self.k + 18
 
-        lb = self._lista(124, 220, x=XL + 6, w=WL - 32)
+        lb = self._lista(124, 220 + eh, x=XL + 6, w=WL - 32)
         for d in self._progetti:
             lb.insert("end", "  " + d.name)
-        self._scheda_geo = (XS, WS)
+        self._scheda_geo = (XS, WS, HB)
         self._scheda_cache = {}
         self._scheda_foto = None
         if self._progetti:
@@ -4862,12 +4868,13 @@ class App:
         self.lb = lb
         self._disegna_scheda()
 
-        self._bottone(CX, 362, 244, 44, "Apri", self._apri_selezionato, primario=True)
-        self._bottone(CX + 256, 362, 244, 44, "Riprendi", self._riprendi_selezionato)
-        self._bottone(CX, 416, 160, 34, "Sposta in…", self._sposta_selezionato, font=FONT)
-        self._bottone(CX + 170, 416, 160, 34, "Esporta file unico", self._esporta_unico_selezionato, font=FONT)
-        self._bottone(CX + 340, 416, 160, 34, "Importa…", self._importa_progetto, font=FONT)
-        self.t_msg = self._testo(CX, 460, "", FONT_S, c["err"], width=CW)
+        by, bw, b3 = 362 + eh, (AW - 12) / 2, (AW - 20) / 3
+        self._bottone(AX, by, bw, 44, "Apri", self._apri_selezionato, primario=True)
+        self._bottone(AX + bw + 12, by, bw, 44, "Riprendi", self._riprendi_selezionato)
+        self._bottone(AX, by + 54, b3, 34, "Sposta in…", self._sposta_selezionato, font=FONT)
+        self._bottone(AX + b3 + 10, by + 54, b3, 34, "Esporta file unico", self._esporta_unico_selezionato, font=FONT)
+        self._bottone(AX + 2 * (b3 + 10), by + 54, b3, 34, "Importa…", self._importa_progetto, font=FONT)
+        self.t_msg = self._testo(AX, by + 98, "", FONT_S, c["err"], width=AW)
         filtro = descrizione_filtro(self.filtro_app["modo"], self.filtro_app["app"])
         if filtro:
             self.cv.itemconfig(self.t_msg, fill=c["mut"], text=f"Riprendi registrerà: {filtro[0].lower() + filtro[1:]}.")
@@ -4882,13 +4889,13 @@ class App:
             return
         c = self.c
         self.cv.delete("scheda")
-        XS, WS = self._scheda_geo
+        XS, WS, HB = self._scheda_geo
         def metti(it):
             self.cv.addtag_withtag("scheda", it)
             return it
 
         if not self._progetti:
-            metti(self._testo(XS + WS / 2, 234, "Ancora nessuna registrazione qui." if self.sez_att else
+            metti(self._testo(XS + WS / 2, 118 + HB / 2, "Ancora nessuna registrazione qui." if self.sez_att else
                               "Nessuna registrazione\nfuori dalle sezioni.", FONT_S, c["mut"], anchor="center",
                               justify="center"))
             return
@@ -4898,7 +4905,8 @@ class App:
         if info is None:
             info = self._scheda_cache[d] = info_progetto(d)
 
-        ax, aw, ah = XS + 12, WS - 24, 96
+        ax, aw = XS + 12, WS - 24
+        ah = max(96, min(int(aw * 0.5625), HB - 136))   # anteprima più grande quando c'è spazio
         img = None
         if info["anteprima"]:
             try:
@@ -4916,13 +4924,13 @@ class App:
             metti(self.cv.create_image(self._px(ax), self._px(130), image=self._scheda_foto, anchor="nw"))
         else:
             metti(self._testo(ax + aw / 2, 130 + ah / 2, "Nessuna immagine", FONT_S, c["mut"], anchor="center"))
-        metti(self._testo(ax, 236, self._ellissi(info["nome"], aw, FONT_B), FONT_B))
+        metti(self._testo(ax, 130 + ah + 10, self._ellissi(info["nome"], aw, FONT_B), FONT_B))
         righe = [("Passi", str(info["passi"])),
                  ("Creata", data_breve(info["creato"])),
                  ("Qualità", (info["modalita"] or "—") + ("  ·  avanzata" if info["vm"] else "")),
                  ("Peso", formatta_dim(info["peso"]))]
         for i, (k_, v_) in enumerate(righe):
-            y = 262 + i * 20
+            y = 130 + ah + 36 + i * 20
             metti(self._testo(ax, y, k_, FONT_S, c["mut"]))
             metti(self._testo(ax + 62, y, self._ellissi(v_, aw - 62, FONT_S), FONT_S))
 
@@ -5017,20 +5025,21 @@ class App:
         self._scena("scegli", LARG_PAG, self._h_vis())
         self.root.title(f"Sezione · {APP}")
         self._pannello_laterale()
-        self._campo_bg(CX, 118, CW, 214)
+        AX, AW, eh = LARG_LATERALE + 36, CW + EXTRA_W, getattr(self, "extra_h", 0)   # tutta l'area utile, non solo i 500 centrali
+        self._campo_bg(AX, 118, AW, 214 + eh)
         self._sfondo_pronto()
         self._navigazione("home" if modo == "home" else "sezioni")
 
         indietro = self._scena_avvio if modo == "home" else (lambda: self._scena_sezione(self.sez_att))
-        self._link(CX, 22, "‹  Indietro", indietro, font=FONT)
-        self._aiuto(CX + CW - 9, 30, "sezioni")
+        self._link(AX, 22, "‹  Indietro", indietro, font=FONT)
+        self._aiuto(AX + AW - 9, 30, "sezioni")
         if modo == "home":
-            self._testo(CX, 46, "Scegli la sezione", FONT_T)
-            self._testo(CX, 84, "La nuova registrazione verrà salvata in questa sezione.", FONT_S, c["mut"])
+            self._testo(AX, 46, "Scegli la sezione", FONT_T)
+            self._testo(AX, 84, "La nuova registrazione verrà salvata in questa sezione.", FONT_S, c["mut"])
         else:
-            self._testo(CX, 46, "Sposta in…", FONT_T)
-            self._testo(CX, 84, self._ellissi(f"Dove metto «{progetto.name}»?", CW), FONT_S, c["mut"])
-        lb = self._lista(124, 202, x=CX + 6, w=469)
+            self._testo(AX, 46, "Sposta in…", FONT_T)
+            self._testo(AX, 84, self._ellissi(f"Dove metto «{progetto.name}»?", AW), FONT_S, c["mut"])
+        lb = self._lista(124, 202 + eh, x=AX + 6, w=AW - 31)
         for chiave, testo in voci:
             quanti = conta_progetti(radice / chiave if chiave else radice)
             lb.insert("end", f"{testo}      {quanti}")
@@ -5039,10 +5048,10 @@ class App:
         lb.see(k)
         lb.bind("<Double-Button-1>", lambda _e: self._scegli_sezione_ok())
         self.lb_sc = lb
-        self._bottone(CX, 344, 244, 44, "Scegli" if modo == "home" else "Sposta qui", self._scegli_sezione_ok,
+        self._bottone(AX, 344 + eh, (AW - 12) / 2, 44, "Scegli" if modo == "home" else "Sposta qui", self._scegli_sezione_ok,
                       primario=True)
-        self._bottone(CX + 256, 344, 244, 44, "+  Nuova sezione", self._scegli_nuova)
-        self.t_msg = self._testo(CX, 404, "", FONT_S, c["err"], width=CW)
+        self._bottone(AX + (AW - 12) / 2 + 12, 344 + eh, (AW - 12) / 2, 44, "+  Nuova sezione", self._scegli_nuova)
+        self.t_msg = self._testo(AX, 404 + eh, "", FONT_S, c["err"], width=AW)
         self.root.bind("<Return>", lambda _e: self._scegli_sezione_ok())
         self.root.bind("<Escape>", lambda _e: indietro())
 
