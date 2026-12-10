@@ -40,7 +40,7 @@ from pynput.keyboard import Key
 from pynput.mouse import Button
 
 APP = "Registratore Azioni"
-VERSION = "2.5"
+VERSION = "2.8"
 EMAIL = "domenico.castaldod29@gmail.com"
 
 # Coordinate del mouse e pixel dello schermo devono coincidere (schermi HiDPI)
@@ -3464,7 +3464,7 @@ class App:
             self.k = max(1.0, float(self.root.winfo_fpixels("1i")) / 96.0)
         except Exception:
             self.k = 1.0
-        self.cv = tk.Canvas(self.root, highlightthickness=0, bd=0)
+        self.cv = tk.Canvas(self.root, highlightthickness=0, bd=0, bg=self.c["grad"][0])  # mai bianco, nemmeno per un attimo
         self.cv.pack(fill="both", expand=True)
         self._vecchi_cv = []     # canvas delle schermate sostituite, da eliminare appena la nuova è a video
         self._barre = []         # barre di scorrimento della scena corrente
@@ -3656,7 +3656,7 @@ class App:
         self._rr_log = []
         self._modo_finestra(senza_bordo)
         larga = nome in SCENE_ANIMATE and not senza_bordo
-        chiave_wm = (larga, self._px(LARG_LATERALE + 570), self._px(self._h_base()), self.c["grad"][0])
+        chiave_wm = (larga, self._px(LARG_APERTA + 570), self._px(self._h_base()), self.c["grad"][0])  # minimo fisso: aprire/chiudere la barra non tocca la finestra
         if chiave_wm != getattr(self, "_wm_prec", None):
             self._wm_prec = chiave_wm
             try:
@@ -3707,7 +3707,9 @@ class App:
             m = re.match(r"\d+x\d+([+-]\d+)([+-]\d+)", r.geometry())
             x, y = (int(m.group(1)), int(m.group(2))) if m else (100, 100)
             x, y = max(0, min(x, sw - W)), max(0, min(y, sh - H))
-        r.geometry(f"{W}x{H}+{x}+{y}")
+        nuova = f"{W}x{H}+{x}+{y}"
+        if r.geometry() != nuova:   # stessa misura e posizione: non si tocca la finestra (Windows la ridisegnerebbe)
+            r.geometry(nuova)
 
     def _rr(self, x0, y0, x1, y1, r, fill=None, outline=None):
         box = (self._px(x0), self._px(y0), self._px(x1), self._px(y1))
