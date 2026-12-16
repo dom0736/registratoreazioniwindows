@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en" data-tema="scuro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link id="fav" rel="icon" type="image/png" href="data:,">
+<title>Guide · Registratore Azioni 2.10</title>
+<style>
+:root,:root[data-tema=scuro]{
+  color-scheme:dark;
+  --fg:#f4f7fb;--mut:#a9b8cf;--card:rgba(255,255,255,.07);--cb:rgba(255,255,255,.13);
+  --vetro:rgba(255,255,255,.11);--vetro-h:rgba(255,255,255,.2);--campo:#1c2636;--sel:rgba(193,58,242,.2);
+  --a1:#3d6fff;--a2:#c13af2;--az:#3d6fff;
+  --bg:linear-gradient(160deg,#18212e 0%,#223044 55%,#2c3b52 100%);
+  --glow1:rgba(14,70,254,.5);--glow2:rgba(127,66,247,.32);--sh:0 10px 30px rgba(0,0,0,.25)}
+:root[data-tema=chiaro]{
+  color-scheme:light;
+  --fg:#1b2740;--mut:#5b6b88;--card:rgba(255,255,255,.72);--cb:rgba(255,255,255,.95);
+  --vetro:rgba(49,65,84,.1);--vetro-h:rgba(49,65,84,.2);--campo:#ffffff;--sel:rgba(176,47,224,.14);
+  --a1:#1f55ff;--a2:#b02fe0;--az:#1f55ff;
+  --bg:linear-gradient(160deg,#f5f7fb 0%,#e6ebf6 55%,#d4daf2 100%);
+  --glow1:rgba(31,85,255,.16);--glow2:rgba(127,66,247,.22);--sh:0 10px 30px rgba(40,50,90,.12)}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;min-height:100vh;color:var(--fg);font:15px/1.55 "Segoe UI",system-ui,sans-serif;
+  background:radial-gradient(60% 50% at 0% 100%,var(--glow1),transparent 70%),
+             radial-gradient(55% 45% at 100% 0%,var(--glow2),transparent 70%),var(--bg);
+  background-attachment:fixed}
+:focus-visible{outline:2px solid var(--a1);outline-offset:2px}
+.wrap{max-width:880px;margin:0 auto;padding:26px 18px 70px}
+
+/* intestazione: stessa scheda di vetro delle pagine di registrazione */
+.top{display:flex;gap:14px;align-items:center;padding:16px 18px;border-radius:24px;
+  background:var(--card);border:1px solid var(--cb);box-shadow:var(--sh);backdrop-filter:blur(10px)}
+.logo{width:48px;height:48px;border-radius:14px;object-fit:contain;flex:none}
+.tit{min-width:0;flex:1}
+h1{margin:0;font-size:1.4rem;line-height:1.25;letter-spacing:-.01em}
+#sub{color:var(--mut);font-size:.8rem;margin-top:2px}
+.tools{display:flex;gap:8px;flex:none}
+.ib{width:40px;height:40px;border-radius:50%;border:1px solid var(--cb);background:var(--vetro);color:var(--fg);
+  display:grid;place-items:center;cursor:pointer;text-decoration:none;padding:0;transition:background .12s}
+.ib:hover{background:var(--vetro-h)}
+.ib svg{width:20px;height:20px}
+
+.hint{margin:12px 6px 0;color:var(--mut);font-size:.8rem}
+
+/* ricerca e salti rapidi */
+.cerca{position:relative;margin-top:16px}
+.cerca input{width:100%;padding:11px 16px 11px 42px;border-radius:999px;border:1px solid var(--cb);
+  background:var(--card);color:var(--fg);font:inherit;box-shadow:var(--sh);backdrop-filter:blur(10px)}
+.cerca input:focus{outline:none;box-shadow:0 0 0 2px var(--a1),var(--sh)}
+.cerca svg{position:absolute;left:15px;top:50%;transform:translateY(-50%);width:18px;height:18px;color:var(--mut);pointer-events:none;z-index:1}
+.salti{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.salti a{padding:6px 14px;border-radius:999px;background:var(--vetro);color:var(--fg);text-decoration:none;
+  font-weight:600;font-size:.82rem;transition:background .12s}
+.salti a:hover{background:var(--vetro-h)}
+.salti a.att{background:linear-gradient(90deg,var(--a1),var(--a2));color:#fff}
+
+/* sezioni: una scheda per argomento, come un passo */
+#lista{display:grid;gap:16px;margin-top:18px}
+.passo{display:grid;grid-template-columns:42px 1fr;gap:6px 12px;padding:18px;border-radius:24px;
+  background:var(--card);border:1px solid var(--cb);box-shadow:var(--sh);scroll-margin-top:16px}
+.n{width:34px;height:34px;border-radius:50%;background:var(--az);color:#fff;display:grid;place-items:center;
+  font:600 .85rem Consolas,"Cascadia Mono",monospace}
+.cont{min-width:0}
+h2{margin:4px 0 12px;font-size:1.08rem;line-height:1.35;font-weight:600}
+h3{margin:18px 0 6px;font-size:.95rem;font-weight:600}
+.passo p{margin:0 0 10px}
+.passo ul,.passo ol{margin:0 0 10px;padding-left:20px}
+.passo li{margin-bottom:5px}
+.passo li::marker{color:var(--mut)}
+.passo :last-child{margin-bottom:0}
+.passo:target{box-shadow:0 0 0 2px var(--a1),var(--sh)}
+.nuovo{display:inline-block;margin-left:6px;padding:1px 10px;border-radius:999px;background:var(--sel);
+  font-size:.72rem;font-weight:700;vertical-align:middle}
+
+code,kbd{font:600 .84em Consolas,"Cascadia Mono",monospace;background:var(--vetro);border-radius:6px;padding:1px 6px}
+kbd{box-shadow:0 1px 0 var(--vetro-h)}
+.passo a:not(.bt){color:var(--a1)}
+:root[data-tema=scuro] .passo a:not(.bt){color:#8fb0ff}
+
+.nota{margin:12px 0 0;padding:10px 14px;border-radius:14px;background:var(--vetro);font-size:.88rem;color:var(--mut)}
+.nota p{margin:0}
+.nota strong{color:var(--fg)}
+
+.colori{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:0 0 12px}
+.col-item{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:14px;background:var(--vetro);font-size:.88rem}
+.dot{width:14px;height:14px;border-radius:50%;flex:none}
+
+table{border-collapse:collapse;margin:0 0 10px;width:100%;font-size:.9rem}
+th,td{text-align:left;padding:7px 12px 7px 0;border-bottom:1px solid var(--cb);vertical-align:top}
+th{color:var(--mut);font-weight:600;font-size:.82rem}
+td:first-child{white-space:nowrap}
+
+.bt{display:inline-block;border:0;border-radius:999px;padding:9px 18px;font:inherit;font-weight:600;font-size:.88rem;
+  cursor:pointer;color:#fff;background:linear-gradient(90deg,var(--a1),var(--a2));text-decoration:none}
+.bt:hover{filter:brightness(1.12)}
+a.bt{color:#fff}
+
+.vuoto{display:none;text-align:center;padding:34px;color:var(--mut)}
+footer{margin-top:26px;text-align:center;color:var(--mut);font-size:.8rem}
+footer a{color:inherit}
+
+@media (max-width:560px){
+  .top{flex-wrap:wrap}.tools{margin-left:auto}
+  .passo{grid-template-columns:1fr}
+  .n{margin-bottom:2px}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+@media print{
+  :root[data-tema]{--fg:#000;--mut:#555;--card:#fff;--cb:#ccc;--sh:none;--vetro:#f1f1f1}
+  body{background:#fff}
+  .tools,.cerca,.salti,.vuoto,.hint,.bt{display:none!important}
+  .top,.passo{backdrop-filter:none;box-shadow:none;break-inside:avoid}
+}
+h3[id]{scroll-margin-top:90px}
+.punto{animation:punto 2.2s ease-out;border-radius:8px}
+@keyframes punto{0%,35%{background:color-mix(in srgb,var(--a1,#6366f1) 28%,transparent);box-shadow:0 0 0 6px color-mix(in srgb,var(--a1,#6366f1) 28%,transparent)}100%{background:transparent;box-shadow:0 0 0 6px transparent}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <img class="logo" alt="" src="data:image/png;base64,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">
+  <div class="tit"><h1>Guide</h1><div id="sub">Registratore Azioni · version 2.10</div></div>
+  <div class="tools">
+    <a class="ib" href="demo_en.html" title="Open the interactive demo" aria-label="Interactive demo"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></a>
+    <button class="ib" id="btema" type="button" aria-label="Change theme"></button>
+    <button class="ib" id="bstampa" type="button" title="Print the guide (Ctrl+P)" aria-label="Print the guide">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>
+    </button>
+  </div>
+</header>
+
+<p class="hint">Registratore Azioni saves a screenshot at every click and creates an HTML page with all the steps, ready to review, fix and print. Search for a word or pick a topic. Prefer to see how it's done? Try the <a href="demo_en.html" style="color:inherit"><strong>interactive demo</strong></a>.</p>
+
+<div class="cerca">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+  <input type="search" id="cerca" placeholder="Search the guide" autocomplete="off" aria-label="Search the guide">
+</div>
+<nav class="salti" id="salti" aria-label="Topics">
+  <a href="#come-si-usa">How to use it</a>
+  <a href="#programma">What to record</a>
+  <a href="#macchine-virtuali">Advanced</a>
+  <a href="#barretta">Recording bar</a>
+  <a href="#colori">Colors</a>
+  <a href="#qualita">Quality</a>
+  <a href="#pagina-html">HTML page</a>
+  <a href="#sezioni">Sections</a>
+  <a href="#riprendere">Resuming</a>
+  <a href="#backup">Backups</a>
+  <a href="#impostazioni">Settings</a>
+  <a href="#finestra">Window</a>
+  <a href="#avanzate">Advanced settings</a>
+  <a href="#file">Files</a>
+  <a href="#da-sapere">Good to know</a>
+  <a href="#segnalazioni">Reports</a>
+</nav>
+
+<main id="lista">
+
+<article class="passo" id="come-si-usa">
+  <div class="n">01</div>
+  <div class="cont">
+    <h2>How to use it</h2>
+    <ol>
+      <li>Type the project name and press <strong>Start recording</strong>.</li>
+      <li>Work as usual. Every click, drag or keyboard action saves a screenshot with a colored box. The scroll wheel doesn't count.</li>
+      <li>The text you type is grouped together: a command line is just one step (for example <code>show ip route</code> and <kbd>Enter</kbd>).</li>
+      <li>Press <kbd>F10</kbd> to pause or resume, <kbd>F9</kbd> to finish. You can also use the buttons on the recording bar.</li>
+      <li>With <strong>Stop</strong> the recording stops but isn't saved yet: choose <strong>Save and open</strong> to create the HTML page, <strong>Resume recording</strong> to keep going, or <strong>Cancel recording</strong>.</li>
+    </ol>
+    <table>
+      <tr><th>Key</th><th>What it does</th></tr>
+      <tr><td><kbd>F1</kbd></td><td>Opens this guide (only before recording)</td></tr>
+      <tr><td><kbd>F10</kbd></td><td>Pause and resume</td></tr>
+      <tr><td><kbd>F9</kbd></td><td>End of the recording</td></tr>
+    </table>
+    <p>If you like, you can pick other keys: see <a href="#avanzate">Advanced settings</a>.</p>
+    <p style="margin-top:12px"><a class="bt" href="demo_en.html#come-si-usa"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" style="vertical-align:-1px;margin-right:6px"><path d="M6 4l14 8-14 8z"/></svg>Watch the demo</a></p>
+  </div>
+</article>
+
+<article class="passo" id="programma">
+  <div class="n">02</div>
+  <div class="cont">
+    <h2>What to record</h2>
+    <p>The <strong>What to record</strong> button on the home screen has three choices:</p>
+    <ul>
+      <li><strong>All</strong>: records everything you do (this is the normal choice).</li>
+      <li><strong>Only these</strong>: you tick one or more open programs; clicks and keys in the others are ignored.</li>
+      <li><strong>All except</strong>: you tick the programs <em>not</em> to record (for example the one where you take notes); everything else is recorded.</li>
+    </ul>
+    <p>If you started a program afterwards, press <strong>Refresh list</strong>. The screenshot is still full screen. The next time you start, the choice goes back to <em>All</em>, so you don't end up by mistake with a recording that skips steps.</p>
+    <h3 id="macchine-virtuali">Advanced recording <span class="nuovo">New</span></h3>
+    <p>With <strong>Settings › Advanced mode › Yes</strong>, the home screen shows the <strong>Start advanced recording</strong> button under <strong>Start recording</strong>. The normal button always records as before: clicks, keys and a screenshot for every action.</p>
+    <p>Advanced recording does all of that and also <strong>watches the screen</strong>: every time it changes and then settles, it saves a <strong>“Screen changed”</strong> step, even if you didn't touch anything (for example when the computer is doing things on its own). It's mostly useful with <strong>virtual machines</strong> (VMware, VirtualBox, Hyper-V): when the machine “grabs” the keyboard and mouse, Windows no longer passes the clicks to the recorder, but screen changes can still be seen. If a virtual machine is in the foreground, the screenshot is of its window. If a click or a key already has a step for the same change, it doesn't make a second one, and if the screen changes all the time (a video, an animation) it slows down on its own.</p>
+    <ul>
+      <li>The screenshot includes <strong>the whole program window</strong>, with the sidebar open and dialog windows (settings, wizards, menus), even if they stick out of the main window. The rest of the screen isn't there.</li>
+      <li>If you're in another program at that moment, the screenshot stays full screen.</li>
+      <li>Advanced recording follows “What to record”. A recording made this way starts in advanced mode again when you resume it.</li>
+      <li>What happens <em>inside</em> the Windows virtual machine can't be read from outside: the step title is the one of the program window. You can write the descriptions yourself in the HTML page.</li>
+      <li>If the virtual machine “captures” the mouse (without the virtual machine tools installed), the pointer position Windows sees isn't the one you see inside the machine. When it notices, the program <strong>doesn't draw the box</strong> and writes “Left/Right/Middle click inside the virtual machine”, instead of showing a box in the wrong place.</li>
+      <li>If the recording bar shows up in the screenshots even though <strong>Hide bar: Yes</strong> is on (it depends on the graphics card), the program sees it and covers it.</li>
+    </ul>
+    <p style="margin-top:12px"><a class="bt" href="demo_en.html#programma"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" style="vertical-align:-1px;margin-right:6px"><path d="M6 4l14 8-14 8z"/></svg>Watch the demo</a> <a class="bt" href="demo_en.html#macchine-virtuali"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" style="vertical-align:-1px;margin-right:6px"><path d="M6 4l14 8-14 8z"/></svg>Advanced recording demo</a></p>
+  </div>
+</article>
+
+<article class="passo" id="barretta">
+  <div class="n">03</div>
+  <div class="cont">
+    <h2>The recording bar</h2>
+    <p>While recording, only a small bar stays visible, with the red dot and the pause and stop buttons. You can drag it wherever you like and it doesn't show up in the screenshots.</p>
+    <h3>Latest steps <span class="nuovo">New</span></h3>
+    <p>The button with the three little lines opens the list of the last 5 steps, the most recent on top, updated with every new step. Press it again to close it.</p>
+    <p>If you made a wrong click, press the <strong>×</strong> to the right of the step: the step and its screenshot are deleted and the numbers stay consecutive.</p>
+    <ul>
+      <li>It only works on steps of the current recording. Steps from an earlier resume don't have the ×.</li>
+      <li>Deleting is final: the screenshot doesn't end up in the backups.</li>
+    </ul>
+    <p style="margin-top:12px"><a class="bt" href="demo_en.html#barretta"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" style="vertical-align:-1px;margin-right:6px"><path d="M6 4l14 8-14 8z"/></svg>Watch the demo</a></p>
+  </div>
+</article>
+
+<article class="passo" id="colori">
+  <div class="n">04</div>
+  <div class="cont">
+    <h2>Box colors</h2>
+    <div class="colori">
+      <div class="col-item"><span class="dot" style="background:#ef4444"></span><span><strong>Red</strong> = left click</span></div>
+      <div class="col-item"><span class="dot" style="background:#3b82f6"></span><span><strong>Blue</strong> = right click</span></div>
+      <div class="col-item"><span class="dot" style="background:#22c55e"></span><span><strong>Green</strong> = middle click</span></div>
+      <div class="col-item"><span class="dot" style="background:#d946ef"></span><span><strong>Purple</strong> = double click (two boxes)</span></div>
+      <div class="col-item"><span class="dot" style="background:#f59e0b"></span><span><strong>Orange</strong> = drag</span></div>
+      <div class="col-item"><span class="dot" style="background:#14b8a6"></span><span><strong>Teal</strong> = keyboard (no box)</span></div>
+    </div>
+    <div class="nota"><p>If you scroll with the wheel right after a click, the box isn't drawn because the page has moved.</p></div>
+  </div>
+</article>
+
+<article class="passo" id="qualita">
+  <div class="n">05</div>
+  <div class="cont">
+    <h2>Screenshot quality and MozJPEG</h2>
+    <p>There are four profiles: <strong>Minimal, Light, Normal, Sharp</strong>. <em>Normal</em> is fine almost always.</p>
+    <p>In <strong>Settings → Compression</strong> you can turn on <strong>MozJPEG</strong>: much lighter images at the same sharpness, with two sliders for quality and size. With MozJPEG on, only <strong>Minimal</strong> and <strong>MozJPEG</strong> are left on the home screen.</p>
+    <div class="nota"><p>To read small text well too, use <strong>Size 100%</strong>, <strong>Quality 25–30</strong> and <strong>4:4:4</strong>, which keeps colored edges sharp. If MozJPEG doesn't work for any reason, the program switches to the normal method on its own and you don't lose any screenshot.</p></div>
+  </div>
+</article>
+
+<article class="passo" id="pagina-html">
+  <div class="n">06</div>
+  <div class="cont">
+    <h2>The HTML page</h2>
+    <p>Every project contains an <code>index.html</code> with all the steps. Open it with <strong>Microsoft Edge</strong> or <strong>Google Chrome</strong>: they're needed to save your changes.</p>
+    <h3>Editing the texts</h3>
+    <p>Click the title or a description and type. <kbd>Enter</kbd> confirms, <kbd>Esc</kbd> cancels.</p>
+    <h3>Deleting a step <span class="nuovo">New</span></h3>
+    <p>On each step's image, next to the button that opens it, there's a trash can. The step disappears from the page and the numbers are recalculated. <strong>Cancel</strong> also puts deleted steps back. The original doesn't change until you press <strong>Save copy</strong>.</p>
+    <h3>Saving a copy</h3>
+    <p><strong>Save copy</strong> creates the <code>projectname_modificato</code> folder next to the original, which stays untouched. Inside are your texts, without the deleted steps or their screenshots. The first time, a pop-up explains what to do (with two pictures); pressing <strong>Got it</strong> opens the Windows window to choose the folder that contains the projects. The browser remembers it, so you usually don't need to do it again.</p>
+    <h3>Exporting a single file <span class="nuovo">New</span></h3>
+    <p>A folder with <code>index.html</code> and <code>immagini/</code> can't be sent as a single attachment: without the images the page looks empty. To get just one file with everything inside, open <strong>Sections</strong>, go into the section, pick the project and press <strong>Export single file</strong>.</p>
+    <ul>
+      <li>The “Save as” window opens: choose where to put it and what to call it. The suggested name is <code>projectname_unico.html</code>. Only the project you picked goes inside, never the others.</li>
+      <li>The file contains the images and opens in any browser, even on another PC or from your phone.</li>
+      <li>It starts from the saved project: if you edited texts or removed steps in the page, press <strong>Save copy</strong> first and export that copy.</li>
+      <li>With many screenshots the file can be large (the program tells you its size): MozJPEG helps.</li>
+      <li>The single file is for viewing and printing. To edit it again, reopen <code>index.html</code> from the project folder.</li>
+    </ul>
+    <h3>Searching the steps <span class="nuovo">New</span></h3>
+    <p>The <strong>Search</strong> button (or <kbd>Ctrl</kbd>+<kbd>K</kbd>), next to theme and print, opens a search across all the steps. Type in the box and choose how to combine the words: <strong>All words</strong>, <strong>Any word</strong> or <strong>Exact phrase</strong>. With <code>-word</code> you exclude a word, with <code>"quotes"</code> you search a phrase. Accents don't matter; <strong>Aa</strong> matches case.</p>
+    <p>In the filters column, to the left of the list (on a narrow window it opens with the <strong>Filters</strong> button), tick and untick <strong>checkboxes</strong>: where to search (descriptions, typed text, window titles), <strong>action type</strong> (click, double click, drag, keyboard…) and <strong>window</strong>, each with the number of steps next to it. <strong>All</strong> and <strong>None</strong> tick or untick the whole group. With more than eight windows, a box appears to find them. Then <strong>Show only</strong> typed text or edited descriptions, and the time range. <strong>Reset filters</strong> clears them all. <strong>Click a row</strong> (or press <kbd>Enter</kbd>) to go to that step: the page scrolls and highlights it. The icon on the right copies the text. With <kbd>↑</kbd> and <kbd>↓</kbd> you move through the list, with <kbd>Esc</kbd> you close.</p>
+    <h3>Image viewer</h3>
+    <p>Click a screenshot to enlarge it. With <kbd>←</kbd> and <kbd>→</kbd> you go from one to the next, with <kbd>Esc</kbd> you close.</p>
+    <h3>Printing and saving as PDF</h3>
+    <p>The printer icon (or <kbd>Ctrl</kbd>+<kbd>P</kbd>) opens the preview: choose the steps to include, the format (A4 or Letter), the orientation, the margins, the steps per page and what to show (descriptions, time, screenshots, page number, white background).</p>
+    <p><strong>Print / Save PDF…</strong> opens the browser's print dialog: choose “Save as PDF” as the printer. From the same panel you can download the list of steps as Markdown; save it in the project folder to keep the links to the images.</p>
+    <p style="margin-top:12px"><a class="bt" href="demo_en.html#pagina-html"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" style="vertical-align:-1px;margin-right:6px"><path d="M6 4l14 8-14 8z"/></svg>Watch the demo</a></p>
+  </div>
+</article>
+
+<article class="passo" id="riprendere">
+  <div class="n">07</div>
+  <div class="cont">
+    <h2>Sections and resuming a project</h2>
+    <h3 id="sezioni">Sections <span class="nuovo">New</span></h3>
+    <p><strong>Sections</strong> help you keep recordings tidy: one per subject, one per project, whatever you prefer. If you don't need them, ignore them: projects stay where they are, in the <strong>No section</strong> card.</p>
+    <ul>
+      <li>From the sidebar open <strong>Sections</strong> and choose <strong>New section</strong>: give it a name and a color. Each section is a <strong>real folder</strong> inside the projects folder, so you can see it in File Explorer too.</li>
+      <li>When there's at least one section, the home screen shows the <strong>Section</strong> field: the new recording is created right there (your choice is remembered).</li>
+      <li>To move a recording you already made: open the section, select it and press <strong>Move to…</strong>. The whole folder is moved, so the HTML page keeps working. <strong>Import…</strong> copies into the section a recording that lives elsewhere.</li>
+      <li><strong>Edit</strong> changes name and color; <strong>Delete</strong> only shows up if the section is empty, so you never lose recordings.</li>
+      <li>All backups stay in the “backup cancellati” folder; when you restore a backup, the recording goes back to its section.</li>
+      <li>The <strong>Save copy</strong> button of the HTML page finds the project even inside a section: choose the projects folder or the section.</li>
+    </ul>
+    <h3>Resuming a project</h3>
+    <p>Open a section and choose a recording you already made. On the left is the list of names; on the right the <strong>card</strong> with the preview of the first step, the number of steps, the date, the quality and the size. With a big window, the list, the card and the buttons stretch to fill all the space.</p>
+    <ul>
+      <li><strong>Open</strong> shows the project's HTML page.</li>
+      <li><strong>Resume</strong> keeps recording in the same project, even on another day. The new steps go at the end, after a line with the date and time of the resume.</li>
+    </ul>
+    <p>If you cancel the resume right away, the project stays as it was.</p>
+    <p style="margin-top:12px"><a class="bt" href="demo_en.html#riprendere"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" style="vertical-align:-1px;margin-right:6px"><path d="M6 4l14 8-14 8z"/></svg>Watch the demo</a> <a class="bt" href="demo_en.html#sezioni"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" style="vertical-align:-1px;margin-right:6px"><path d="M6 4l14 8-14 8z"/></svg>Sections demo</a></p>
+  </div>
+</article>
+
+<article class="passo" id="backup">
+  <div class="n">08</div>
+  <div class="cont">
+    <h2>Cancelling and managing backups</h2>
+    <p>If you press <strong>Cancel recording</strong> the folder doesn't vanish: it goes into <code>backup cancellati</code>, inside the projects folder, and you can recover it. If you cancel a resume, only the steps of that resume go there. A safety copy also ends up there when a save goes wrong.</p>
+    <p>To see everything open <strong>Settings → Deleted backups → Manage</strong>. The most recent are on top. Pick an item to see its type, steps and size, then use:</p>
+    <ul>
+      <li><strong>Restore:</strong> puts the backup back among the projects with the same name, or with <code>_2</code>, <code>_3</code>… if it already exists, and removes it from the list. The steps of a cancelled resume come back as a separate project, with <code>_ripresa</code> in the name.</li>
+      <li><strong>Open:</strong> shows the backup's page without moving anything (double-clicking the item works too).</li>
+      <li><strong>Delete:</strong> removes it forever, without going through the Recycle Bin. The first click asks for confirmation, the second deletes.</li>
+      <li><strong>Open folder:</strong> shows <code>backup cancellati</code> in File Explorer.</li>
+    </ul>
+    <p>At most 10 backups are kept (5, 10, 20 or 50 from Settings). When there are more, the oldest are deleted.</p>
+    <div class="nota"><p>The list updates on its own even if you move or delete a folder by hand. Backups made with earlier versions join the list the first time you open it.</p></div>
+    <p style="margin-top:12px"><a class="bt" href="demo_en.html#backup"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" style="vertical-align:-1px;margin-right:6px"><path d="M6 4l14 8-14 8z"/></svg>Watch the demo</a></p>
+  </div>
+</article>
+
+<article class="passo" id="impostazioni">
+  <div class="n">09</div>
+  <div class="cont">
+    <h2>Settings</h2>
+    <ul>
+      <li><strong>Projects folder:</strong> where to save the recordings.</li>
+      <li><strong>Theme:</strong> dark or light, it also applies to the HTML pages.</li>
+      <li><strong>Typed text:</strong> with <strong>Yes</strong> the letters you type end up in the steps. If you press <strong>No</strong> a warning appears: from then on, dots (•••) replace the letters, also in “Search”, and they can't be recovered later. You have to confirm with <strong>Yes, don't record</strong>. While it's off, a red note stays on the home screen (one click and you're back in Settings).</li>
+      <li><strong>Hide bar:</strong> keeps the recording bar out of the screenshots. It works on Windows 10 (version 2004 or later) and on Windows 11.</li>
+      <li><strong>Compression:</strong> Standard or MozJPEG, with quality and size.</li>
+      <li><strong>Window:</strong> the <strong>Reset</strong> button puts only the size, position and side menu back to how they were at the start. Handy if the window ends up out of place; the other settings stay.</li>
+      <li><strong>Advanced mode:</strong> usually <strong>No</strong>. With <strong>Yes</strong> the <strong>Start advanced recording</strong> button shows up on the home screen (see <a href="#macchine-virtuali">Advanced recording</a>).</li>
+      <li><strong>Notify me of new versions:</strong> usually <strong>Yes</strong>. Once a day the program checks GitHub for a newer <strong>stable</strong> version; if there is one, a little pop-up opens with <strong>Download</strong> (opens the version's page in the browser), <strong>Remind me later</strong> (you'll hear about it again at the next check), <strong>Skip this version</strong> and <strong>Turn off notifications</strong>. It doesn't download or replace anything by itself: you download the new file and put it in place of the old one. <strong>Check now</strong> does it right away (in that case the pop-up doesn't open: there's a <strong>Download</strong> button in the row). To do this, the program contacts GitHub (like any website, it sees your IP address); with <strong>No</strong> it contacts nobody. If there's no internet, nothing happens.</li>
+      <li><strong>Language:</strong> <strong>Italiano</strong> or <strong>English</strong>. It changes right away, even from the welcome screen; at first it follows the Windows language. It applies to the program and to the HTML page it creates.</li>
+      <li><strong>Language:</strong> <strong>Italiano</strong> or <strong>English</strong>. It changes immediately, even from the welcome screen; at first it follows the language of Windows. It applies to the program, to the HTML page it creates, and to this guide and the demo.</li>
+      <li><strong>Also with a pop-up:</strong> with <strong>Yes</strong> (usually) the new version also shows up right away as a pop-up; with <strong>No</strong> you only find it in <a href="#notifiche">Notifications</a>.</li>
+      <li><strong>Notify me of possible errors:</strong> with <strong>Yes</strong> the errors the program writes to the logs also show up in <a href="#notifiche">Notifications</a>, with an invitation to report them.</li>
+      <li><strong>Backups to keep:</strong> how many to keep (5, 10, 20 or 50).</li>
+      <li><strong>Interactive demo:</strong> <strong>Open</strong> shows the demo with simulated windows in the browser. The first time you open the program, a full-screen welcome appears, with the big title on the left, the buttons on the right and a fade in and out, offering the demo or the guide (<strong>Start recording</strong> to skip them).</li>
+      <li><strong>Deleted backups:</strong> <strong>Manage</strong> opens the list (see <a href="#backup">Cancelling and managing backups</a>).</li>
+    </ul>
+    <h3 id="notifiche">Notifications <span class="nuovo">New</span></h3>
+    <ul>
+      <li>In the sidebar, above <strong>Guide</strong> and <strong>Report</strong>, is <strong>Notifications</strong>; a red dot with a number tells you how many there are.</li>
+      <li><strong>New version:</strong> stays here even if you choose <strong>Remind me later</strong> in the pop-up. The <strong>Download</strong> button opens the version's page.</li>
+      <li><strong>Possible error:</strong> if the program runs into a problem it writes it to the logs and shows it here. It only says “Possible error found”, with no technical details (those stay in the logs). If it happens again, press <strong>Report</strong>.</li>
+      <li>The <strong>✕</strong> removes a notification from the list (for a version it means “skip this version”). The <strong>logs are not touched</strong>: everything stays written there. <strong>Clear all</strong> empties the list.</li>
+      <li>You turn them off in Settings (see above).</li>
+    </ul>
+    <h3 id="finestra">Window and sidebar <span class="nuovo">New</span></h3>
+    <ul>
+      <li>The <strong>sidebar</strong> (Home · Sections · Settings, plus Guide and Report at the bottom) closes with the button at the top, leaving only the column of icons; the same button reopens it. Your choice is remembered. The window doesn't change size.</li>
+      <li>The wide screens can be <strong>resized</strong> by dragging the edge or put in <strong>full screen</strong>. <strong>Sections</strong>, the <strong>list of recordings</strong> and the <strong>section picker</strong> use all the space (more folders per row, a taller list, a bigger preview); Home, Settings and the others stay centered, at a comfortable width.</li>
+      <li>If the window ends up out of place or too big, <strong>Settings › Window › Reset</strong> puts size, position and sidebar back to how they were at the start, without touching the other settings.</li>
+      <li>The animations between one screen and the next can be turned off with <code>"animazioni": false</code> (see <a href="#avanzate">Advanced settings</a>).</li>
+    </ul>
+    <p style="margin-top:12px"><a class="bt" href="demo_en.html#finestra"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" style="vertical-align:-1px;margin-right:6px"><path d="M6 4l14 8-14 8z"/></svg>Window and menu demo</a></p>
+    <p>If your screen is short, Settings scrolls with the wheel or with the bar on the right. To change the shortcut keys or other options that aren't here, see <a href="#avanzate">Advanced settings</a>.</p>
+    <p style="margin-top:12px"><a class="bt" href="demo_en.html#impostazioni"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" style="vertical-align:-1px;margin-right:6px"><path d="M6 4l14 8-14 8z"/></svg>Watch the demo</a></p>
+  </div>
+</article>
+
+<article class="passo" id="avanzate">
+  <div class="n">10</div>
+  <div class="cont">
+    <h2>Advanced settings</h2>
+    <p>Some options don't have a button in the program: you change them by editing a small text file called <code>config.json</code>. It's optional, the program works perfectly well without it.</p>
+    <h3>How to open the file</h3>
+    <ol>
+      <li>Close Registratore Azioni.</li>
+      <li>Press <kbd>Win</kbd> + <kbd>R</kbd> together, type <code>%APPDATA%\RegistratoreAzioni</code> and press <kbd>Enter</kbd>. The program's folder opens.</li>
+      <li>Right-click <code>config.json</code>, choose <strong>Open with</strong> and then <strong>Notepad</strong>.</li>
+      <li>Change the value you need (see below), save with <kbd>Ctrl</kbd>+<kbd>S</kbd> and reopen the program.</li>
+    </ol>
+    <h3>What you can change</h3>
+    <table>
+      <tr><th>Line in the file</th><th>What it does</th></tr>
+      <tr><td><code>"registra_testo_digitato": false</code></td><td>The program doesn't save the letters you type: it puts dots in their place. The normal value is <code>true</code>. Handy if you type passwords. The same switch is in Settings › Typed text (the warning shows up there too).</td></tr>
+      <tr><td><code>"tasto_pausa": "f10"</code></td><td>The key for pause. Type another function key, for example <code>"f8"</code>.</td></tr>
+      <tr><td><code>"tasto_fine": "f9"</code></td><td>The key to finish the recording, as above.</td></tr>
+      <tr><td><code>"aggiornamenti": false</code></td><td>Doesn't check GitHub for new versions (you can also change it in Settings).</td></tr>
+      <tr><td><code>"animazioni": false</code></td><td>Turns off the fade when you change screen.</td></tr>
+      <tr><td><code>"barra_chiusa": true</code></td><td>Sidebar reduced to icons (you can also change it with the button at the top of the bar).</td></tr>
+      <tr><td><code>"vm_osserva": false</code></td><td>In VM mode it doesn't save the “Screen changed” steps (only clicks and keys are left). The normal value is <code>true</code>.</td></tr>
+      <tr><td><code>"vm_ritaglia": false</code></td><td>In virtual machine mode, the screenshot stays full screen instead of showing only the program window. The normal value is <code>true</code>.</td></tr>
+    </table>
+    <div class="nota"><p>Change only what you need and don't remove quotes, commas or brackets. If the file gets damaged, the program sets it aside and starts again with the normal settings.</p></div>
+    <p style="margin-top:12px"><a class="bt" href="demo_en.html#avanzate"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" style="vertical-align:-1px;margin-right:6px"><path d="M6 4l14 8-14 8z"/></svg>Watch the demo</a></p>
+  </div>
+</article>
+
+<article class="passo" id="file">
+  <div class="n">11</div>
+  <div class="cont">
+    <h2>Files created and automatic cleanup</h2>
+    <p>Each project is a folder with the <code>index.html</code> page, the <code>immagini/</code> folder with the screenshots and a file with the step data. To move or send a project, use the whole folder or the <a href="#pagina-html">single file</a>.</p>
+    <p>Nothing is ever overwritten: if a name already exists, the program adds <code>_2</code>, <code>_3</code>…</p>
+    <p>The program cleans up after itself: it leaves no temporary files around and removes report files from the Desktop after 14 days.</p>
+  </div>
+</article>
+
+<article class="passo" id="da-sapere">
+  <div class="n">12</div>
+  <div class="cont">
+    <h2>Good to know</h2>
+    <ul>
+      <li><strong>Passwords:</strong> everything you type is recorded, passwords included. Before typing one, press <kbd>F10</kbd> to pause, then <kbd>F10</kbd> again to resume. If you want the letters never to be saved (dots appear instead), see <a href="#impostazioni">Settings › Typed text</a>.</li>
+      <li><strong>Programs run as administrator:</strong> to record them, also start <code>RegistratoreAzioni.exe</code> as administrator.</li>
+      <li><strong>Multiple monitors:</strong> only the screen where the cursor is gets captured.</li>
+      <li><strong>OneDrive:</strong> if you save in a folder that syncs in real time and you see save errors, choose a folder only on your PC, for example <code>C:\Progetti</code>.</li>
+      <li><strong>Privacy:</strong> all the data stays on your PC and nothing is sent. Use the program only on your own PC or with the consent of whoever uses it.</li>
+    </ul>
+  </div>
+</article>
+
+<article class="passo" id="segnalazioni">
+  <div class="n">13</div>
+  <div class="cont">
+    <h2>Open source and reports</h2>
+    <p>Registratore Azioni is open source (MIT license). If you find an error or have an idea, press <strong>Report</strong> on the home screen: it creates a technical report on the Desktop, with no screenshots or typed text, which you can read before sending it. Attach it to an email with a couple of lines about what you were doing.</p>
+    <a class="bt" href="mailto:domenico.castaldod29@gmail.com?subject=Report%20Registratore%20Azioni%202.10">domenico.castaldod29@gmail.com</a>
+  </div>
+</article>
+
+</main>
+
+<div class="vuoto" id="vuoto">No results. Try another word.</div>
+
+<footer>
+  Registratore Azioni 2.10 · Created by Domenico Castaldo · <a href="https://dcastaldo.vercel.app" target="_blank" rel="noopener">dcastaldo.vercel.app</a>
+</footer>
+
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const _lg=document.querySelector('img.logo'),_fv=document.getElementById('fav');
+if(_lg&&_fv)_fv.href=_lg.src;  /* same image as the logo: no extra copy */
+const ICONE={
+  sole:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  luna:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.9A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>'
+};
+const radice=document.documentElement;
+function aggiornaTema(){
+  const scuro=radice.dataset.tema==='scuro';
+  const b=$('#btema');
+  b.innerHTML=scuro?ICONE.sole:ICONE.luna;
+  b.title=b.ariaLabel=scuro?'Switch to light theme':'Switch to dark theme';
+}
+try{
+  const t=localStorage.getItem('guida_tema');
+  if(t==='scuro'||t==='chiaro')radice.dataset.tema=t;
+  else if(matchMedia('(prefers-color-scheme: light)').matches)radice.dataset.tema='chiaro';
+}catch(e){}
+$('#btema').onclick=()=>{
+  const t=radice.dataset.tema==='scuro'?'chiaro':'scuro';
+  radice.dataset.tema=t;
+  try{localStorage.setItem('guida_tema',t);}catch(e){}
+  aggiornaTema();
+};
+$('#bstampa').onclick=()=>window.print();
+aggiornaTema();
+
+const schede=[...document.querySelectorAll('article.passo')];
+const chip=[...document.querySelectorAll('#salti a')];
+const norm=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const testi=schede.map(s=>norm(s.textContent));
+const chipDi=id=>chip.find(a=>a.getAttribute('href')==='#'+id);
+
+// the quick jump of the topic you're reading gets highlighted
+let corrente=null;
+function evidenzia(id){
+  if(corrente===id)return;
+  corrente=id;
+  chip.forEach(a=>a.classList.toggle('att',a.getAttribute('href')==='#'+id));
+}
+function seguiScorrimento(){
+  if(scrollY<150){evidenzia(null);return;}
+  const visibili=schede.filter(s=>s.style.display!=='none');
+  let id=null;
+  for(const s of visibili){if(s.getBoundingClientRect().top<=140)id=s.id;else break;}
+  evidenzia(id);
+}
+addEventListener('scroll',seguiScorrimento,{passive:true});
+
+// search: hides the cards without the searched text and their quick jumps
+const campo=$('#cerca');
+campo.addEventListener('input',()=>{
+  const q=norm(campo.value.trim());
+  let trovate=0;
+  schede.forEach((s,i)=>{
+    const ok=!q||testi[i].includes(q);
+    s.style.display=ok?'':'none';
+    const c=chipDi(s.id);
+    if(c)c.style.display=ok?'':'none';
+    if(ok)trovate++;
+  });
+  $('#vuoto').style.display=trovate?'none':'block';
+  seguiScorrimento();
+});
+campo.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&campo.value){campo.value='';campo.dispatchEvent(new Event('input'));}
+});
+
+// link with #anchor (the program's “?”): takes you to the right card
+function vaiAncora(){
+  const id=decodeURIComponent(location.hash.slice(1));
+  const el=id&&document.getElementById(id);
+  if(!el)return;
+  const s=el.matches('article.passo')?el:el.closest('article.passo');
+  if(!s)return;
+  if(campo.value){campo.value='';campo.dispatchEvent(new Event('input'));}
+  // a subheading (for example “Advanced recording”) takes you right there, not to the top of the card
+  setTimeout(()=>{
+    el.scrollIntoView({block:'start'});
+    evidenzia(s.id);
+    if(el!==s){el.classList.remove('punto');void el.offsetWidth;el.classList.add('punto');}
+  },30);
+}
+addEventListener('hashchange',vaiAncora);
+vaiAncora();
+</script>
+</body>
+</html>

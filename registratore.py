@@ -8,6 +8,7 @@ Lo scorrimento della rotellina viene ignorato.
 """
 import ctypes
 import datetime
+import hashlib
 import html
 import json
 import math
@@ -25,6 +26,7 @@ import subprocess
 import threading
 import time
 import urllib.parse
+import urllib.request
 import webbrowser
 from ctypes import wintypes
 from pathlib import Path
@@ -34,13 +36,18 @@ import tkinter.font as tkfont
 from tkinter import filedialog
 
 import mss
-from PIL import Image, ImageChops, ImageDraw, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 from pynput import keyboard, mouse
 from pynput.keyboard import Key
 from pynput.mouse import Button
 
 APP = "Registratore Azioni"
-VERSION = "2.9.2"
+VERSION = "2.10"
+# Aggiornamenti: il programma guarda le Releases di GitHub e AVVISA (non scarica e non sostituisce niente).
+# Conta solo una release «stabile»: non in bozza, non marcata «pre-release» e con la parola «stabile» nel titolo o nella descrizione.
+GITHUB_REPO = "dom0736/registratoreazioniwindows"
+AGG_PAROLA = "stabile"
+AGG_OGNI_ORE = 20
 EMAIL = "domenico.castaldod29@gmail.com"
 
 # Coordinate del mouse e pixel dello schermo devono coincidere (schermi HiDPI)
@@ -57,6 +64,386 @@ try:
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RegistratoreAzioni.App")
 except Exception:
     pass
+
+# --------------------------------------------------------------------------
+# Lingue: il programma è scritto in italiano; per l'inglese ogni scritta passa da tr().
+# Si traduce al momento di disegnare (le scelte e i dati restano sempre in italiano), quindi cambiare lingua è immediato.
+# --------------------------------------------------------------------------
+LINGUE = (("it", "Italiano"), ("en", "English"))
+LINGUA = "it"
+_TR_CACHE: dict = {}
+
+
+def lingua_sistema() -> str:
+    """La lingua di Windows: italiano se è italiana, altrimenti inglese."""
+    try:
+        if (ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF) == 0x10:
+            return "it"
+        return "en"
+    except Exception:
+        pass
+    try:
+        import locale
+        loc = (locale.getlocale()[0] or os.environ.get("LANG", "") or "").lower()
+        return "it" if loc.startswith("it") else ("en" if loc else "it")
+    except Exception:
+        return "it"
+
+
+def imposta_lingua(codice) -> None:
+    global LINGUA
+    LINGUA = codice if codice in dict(LINGUE) else "it"
+    _TR_CACHE.clear()
+
+
+EN = {
+    # tipi di azione, tasti, qualità
+    "Clic sinistro": "Left click", "Clic destro": "Right click", "Clic centrale": "Middle click", "Doppio clic": "Double click",
+    "Trascinamento": "Drag", "Tastiera": "Keyboard", "Schermata": "Screen", "Ripresa": "Resumed",
+    "Clic sinistro dentro la macchina virtuale": "Left click inside the virtual machine",
+    "Clic destro dentro la macchina virtuale": "Right click inside the virtual machine",
+    "Clic centrale dentro la macchina virtuale": "Middle click inside the virtual machine",
+    "Doppio clic dentro la macchina virtuale": "Double click inside the virtual machine",
+    "Trascinamento dentro la macchina virtuale": "Drag inside the virtual machine",
+    "Trascinamento (dal quadratino piccolo al riquadro grande)": "Drag (from the small square to the big box)",
+    "Schermata cambiata": "Screen changed",
+    "Minima": "Minimal", "Leggera": "Light", "Normale": "Normal", "Nitida": "Sharp",
+    "Maiusc": "Shift", "Invio": "Enter", "Canc": "Del", "Spazio": "Space", "Freccia su": "Up arrow", "Freccia giù": "Down arrow",
+    "Freccia sinistra": "Left arrow", "Freccia destra": "Right arrow", "Fine": "End", "Pag su": "Page up", "Pag giù": "Page down",
+    "Stamp": "Print Screen",
+    # generali
+    "Sì": "Yes", "Errore": "Error", "Chiudi": "Close", "Notifiche": "Notifications", "Guida": "Guide", "Segnala": "Report",
+    "Impostazioni": "Settings", "Sezioni": "Sections", "Sezione": "Section", "Nessuna": "None", "Annulla": "Cancel",
+    "Salva": "Save", "Crea": "Create", "Nome": "Name", "Colore": "Color", "Apri": "Open", "Elimina": "Delete", "Scegli": "Choose",
+    "Modifica": "Edit", "Riprendi": "Resume", "Ripristina": "Restore", "Apri cartella": "Open folder", "Scarica": "Download",
+    "Fatto": "Done", "Passi": "Steps", "Creata": "Created", "Peso": "Size", "Vuota": "Empty", "Pausa": "Pause", "Tutto": "All",
+    "Qualità": "Quality", "Metodo": "Method", "Colori": "Colors", "Finestra": "Window", "Tema": "Theme", "Scuro": "Dark", "Chiaro": "Light",
+    "Compressione": "Compression", "Backup": "Backups", "Reimposta": "Reset", "Standard": "Standard",
+    "Registratore azioni": "Registratore Azioni", "Un passo, uno screenshot": "One step, one screenshot",
+    "Nome del progetto": "Project name", "Cosa registrare": "What to record", "Tutto lo schermo": "Whole screen",
+    "Avvia registrazione": "Start recording", "Avvia registrazione avanzata": "Start advanced recording",
+    "Testo digitato spento: nei passi solo pallini": "Typed text is off: steps show dots only",
+    "Cambia…": "Change…", "Nessun backup": "No backups", "Nessuna sezione": "No sections", "Senza sezione": "No section",
+    "«Senza sezione»": "“No section”", "Cerca": "Search",
+    # benvenuto
+    "Benvenuto in": "Welcome to", "Un passo, uno screenshot.": "One step, one screenshot.",
+    "Inizia a registrare": "Start recording", "Guarda la demo": "Watch the demo", "Leggi la guida": "Read the guide",
+    # cosa registrare
+    "‹  Indietro": "‹  Back", "Solo queste": "Only these", "Tutto tranne": "All except", "Programmi aperti": "Open programs",
+    "Aggiorna elenco": "Refresh list",
+    "Registra tutto quello che fai sullo schermo.": "Records everything you do on the screen.",
+    "Spunta i programmi da registrare. Quello che fai negli altri non viene salvato.":
+        "Tick the programs to record. What you do in the others is not saved.",
+    "Spunta i programmi da NON registrare. Il resto viene registrato.": "Tick the programs NOT to record. Everything else is recorded.",
+    "Spunta almeno un programma, oppure scegli «Tutto».": "Tick at least one program, or choose “All”.",
+    "tutto lo schermo": "the whole screen",
+    # impostazioni
+    "Cartella dei progetti": "Projects folder", "Nascondi barra": "Hide bar", "Testo digitato": "Typed text",
+    "Sì, non registrare": "Yes, don't record", "Al posto delle lettere: •••": "Instead of letters: •••",
+    "Se lo spegni, le lettere che digiti non vengono salvate: nei passi e in «Cerca» ci saranno solo pallini (•••) e dopo non si potranno più recuperare.":
+        "If you turn it off, the letters you type are not saved: steps and “Search” will only show dots (•••), and they can't be recovered later.",
+    "Standard   ›": "Standard   ›", "Modalità avanzata": "Advanced mode",
+    "Aggiunge «Avvia registrazione avanzata»: salva anche i cambi di schermata.":
+        "Adds “Start advanced recording”: it also saves screen changes.",
+    "Backup da tenere": "Backups to keep", "Backup cancellati": "Deleted backups", "Gestisci   ›": "Manage   ›",
+    "Demo interattiva": "Interactive demo", "Apri   ›": "Open   ›",
+    "Avvisami delle nuove versioni": "Notify me of new versions", "Anche con una finestrella": "Also with a pop-up",
+    "Appena c'è una versione nuova si apre a schermo, oltre che in «Notifiche».":
+        "As soon as there is a new version it opens on screen, besides in “Notifications”.",
+    "Avvisami dei possibili errori": "Notify me of possible errors",
+    "In «Notifiche», come invito a segnalarli. Nei log restano sempre.":
+        "In “Notifications”, as an invitation to report them. They always stay in the logs.",
+    "Un controllo al giorno su GitHub, solo versioni stabili.": "One check a day on GitHub, stable versions only.",
+    "Controlla ora": "Check now", "Dimensione, posizione e menu come all'inizio.": "Size, position and menu as at the start.",
+    "Controllo in corso…": "Checking…", "Non riesco a controllare (manca internet?).": "Can't check (no internet?).",
+    "È uscita una versione stabile. Scaricala e metti il nuovo file al posto di quello che usi ora: le tue registrazioni non si toccano.":
+        "A stable version is out. Download it and put the new file in place of the one you use now: your recordings are not touched.",
+    "Nuova versione disponibile": "New version available", "Ricordamelo dopo": "Remind me later",
+    "Salta questa versione": "Skip this version", "Disattiva gli avvisi": "Turn off notifications",
+    "Avvisi spenti. Li riaccendi in Impostazioni.": "Notifications off. You can turn them back on in Settings.",
+    "Lingua": "Language", "Importa…": "Import…", "Italiano": "Italiano", "English": "English",
+    "Scegli la cartella dei progetti": "Choose the projects folder",
+    "Non riesco ad aprire la guida nel browser.": "Can't open the guide in the browser.",
+    "Non riesco ad aprire la demo nel browser.": "Can't open the demo in the browser.",
+    # notifiche
+    "Trovato un possibile errore": "Possible error found", "Se succede ancora, premi Segnala.": "If it happens again, press Report.",
+    "Notifica": "Notification", "Novità e possibili problemi. Tutto resta anche nei log.": "News and possible problems. Everything also stays in the logs.",
+    "Cancella tutte": "Clear all", "Nessuna notifica.": "No notifications.", "oggi": "today", "ieri": "yesterday",
+    # backup
+    "Qui compaiono le registrazioni annullate.": "Cancelled recordings appear here.", "1 passo": "1 step",
+    "Scegli un backup dalla lista.": "Choose a backup from the list.", "Non ci sono backup.": "There are no backups.",
+    "Sicuro? Elimina": "Sure? Delete", "Si elimina per sempre. Clicca di nuovo per confermare.": "This is deleted forever. Click again to confirm.",
+    "Backup eliminato.": "Backup deleted.", "Annullata": "Cancelled", "Ripresa annullata": "Resume cancelled",
+    "Copia di sicurezza": "Safety copy", "data sconosciuta": "unknown date",
+    # compressione
+    "Compressione JPEG": "JPEG compression", "MozJPEG crea immagini molto più leggere a parità di nitidezza.":
+        "MozJPEG makes much lighter images at the same sharpness.",
+    "Per il testo piccolo: qualità 30, dimensione 100%, 4:4:4.": "For small text: quality 30, size 100%, 4:4:4.",
+    "MozJPEG non è incluso in questa copia: userò il metodo standard.": "MozJPEG isn't included in this copy: I'll use the standard method.",
+    # sezioni e registrazioni
+    "Raggruppa le registrazioni, per esempio una materia o un progetto.": "Group recordings, for example by subject or project.",
+    "Scegli una sezione per aprire le sue registrazioni.": "Choose a section to open its recordings.",
+    "1 registrazione": "1 recording", "Apri una registrazione da un'altra cartella…": "Open a recording from another folder…",
+    "Quella sezione non esiste più.": "That section no longer exists.", "‹  Sezioni": "‹  Sections",
+    "Sposta in…": "Move to…", "‹  Annulla": "‹  Cancel", "Esporta file unico": "Export single file", "Ancora nessuna registrazione qui.": "No recordings here yet.",
+    "Nessuna registrazione\nfuori dalle sezioni.": "No recordings\noutside the sections.", "Nessuna immagine": "No image",
+    "  ·  avanzata": "  ·  advanced",
+    "Si elimina la sezione vuota. Clicca di nuovo per confermare.": "The empty section is deleted. Click again to confirm.",
+    "Sezione eliminata.": "Section deleted.", "Scegli una registrazione dalla lista.": "Choose a recording from the list.",
+    "Era già lì.": "It was already there.", "il backup non esiste più": "the backup no longer exists",
+    "sezione non valida": "invalid section", "passi.json non è valido": "passi.json is not valid",
+    "Scegli la cartella della registrazione da importare": "Choose the folder of the recording to import",
+    "In quella cartella non c'è un passi.json: scegli la cartella della registrazione.":
+        "That folder has no passi.json: choose the folder of the recording.",
+    "Scegli la sezione": "Choose the section", "La nuova registrazione verrà salvata in questa sezione.":
+        "The new recording will be saved in this section.",
+    "Sposta qui": "Move here", "+  Nuova sezione": "+  New section", "Scegli una voce dalla lista.": "Choose an item from the list.",
+    "Modifica sezione": "Edit section", "Nuova sezione": "New section", "Sezione aggiornata.": "Section updated.",
+    "Scegli la cartella del progetto": "Choose the project folder",
+    "In quella cartella non c'è un passi.json: scegli la cartella del progetto.": "That folder has no passi.json: choose the project folder.",
+    "Pagina HTML": "HTML page", "passi.json non è valido": "passi.json is not valid",
+    "Scrivi un nome per il progetto.": "Enter a name for the project.", "Scrivi un nome per la sezione.": "Enter a name for the section.",
+    "Questo nome è riservato ai backup.": "This name is reserved for backups.",
+    "Esiste già una cartella con questo nome.": "A folder with this name already exists.",
+    "La sezione non è vuota: sposta prima le registrazioni.": "The section is not empty: move its recordings first.",
+    "Backup ripristinato ma non sono riuscito ad aggiornare la pagina": "Backup restored, but I couldn't update the page",
+    # registrazione
+    "Nascondi i passi": "Hide steps", "Ultimi passi": "Latest steps", "Ancora nessun passo": "No steps yet",
+    "Registrazione ferma": "Recording stopped", "1 passo registrato": "1 step recorded", "Salva e apri": "Save and open",
+    "Riprendi registrazione": "Resume recording", "Annulla registrazione": "Cancel recording",
+    "Invio salva  ·  Esc riprende": "Enter saves  ·  Esc resumes", "Annullare la registrazione?": "Cancel the recording?",
+    "Torna indietro": "Go back", "Sì, annulla": "Yes, cancel", "Invio ed Esc tornano indietro": "Enter and Esc go back",
+    "Registrazione annullata (era vuota).": "Recording cancelled (it was empty).",
+    "Registrazione annullata. La trovi nei backup.": "Recording cancelled. You can find it in the backups.",
+    " Copia di sicurezza fatta.": " Safety copy made.", "Anche la copia di sicurezza è fallita": "The safety copy failed too",
+    "Report creato sul Desktop: allegalo alla mail che si è aperta.": "Report created on the Desktop: attach it to the email that opened.",
+    "Cosa stavo facendo e cosa è andato storto:\n\n(allega il file di report)": "What I was doing and what went wrong:\n\n(attach the report file)",
+    "Se non lo vedi, controlla la barra delle applicazioni.": "If you can't see it, check the taskbar.",
+}
+
+# Frasi con dei pezzi variabili: {} resta com'è, {*} si traduce a sua volta.
+_PATTERNS = [
+    ("Solo {*}", "Only {*}"), ("solo {*}", "only {*}"), ("Tutto tranne {*}", "Everything except {*}"),
+    ("tutto tranne {*}", "everything except {*}"), ("{} programmi", "{} programs"),
+    ("{} pausa   ·   {} fine", "{} pause   ·   {} stop"), ("{}  —  (non aperto)", "{}  —  (not open)"),
+    ("MozJPEG · {}   ›", "MozJPEG · {}   ›"), ("Versione {}", "Version {}"),
+    ("Nuova versione {} disponibile.", "New version {} available."), ("Nuova versione {} disponibile", "New version {} available"),
+    ("Sei aggiornato (versione {}).", "You're up to date (version {})."), ("{}  ·  tu hai la {}", "{}  ·  you have {}"),
+    ("Hai la {}. È una versione stabile: scarica il nuovo file e mettilo al posto di quello che usi ora. Le tue registrazioni non si toccano.",
+     "You have {}. This is a stable version: download the new file and put it in place of the one you use now. Your recordings are not touched."),
+    ("oggi {*}", "today {*}"), ("ieri {*}", "yesterday {*}"), ("successo {} volte", "happened {} times"),
+    ("{} passi", "{} steps"), ("{} passi registrati", "{} steps recorded"), ("✓ {} passo salvato.{*}", "✓ {} step saved.{*}"), ("✓ {} passi salvati.{*}", "✓ {} steps saved.{*}"),
+    ("{} registrazioni", "{} recordings"), ("{} in questa ripresa", "{} in this resume"),
+    ("Progetto «{}»", "Project “{}”"), ("Fine · {}", "Stop · {}"), ("In pausa · {}", "Paused · {}"),
+    ("Qualità: {}", "Quality: {}"), ("Dimensione: {}%", "Size: {}%"),
+    ("Sezione «{}» creata. Ora è vuota.", "Section “{}” created. It is empty now."),
+    ("Riprendi registrerà: {*}.", "Resume will record: {*}."), ("Spostata in {*}.", "Moved to {*}."),
+    ("Dove metto «{}»?", "Where do I put “{}”?"), ("Ripristinato come «{}».", "Restored as “{}”."),
+    ("Importata «{}».", "Imported “{}”."), ("Aperto «{}».", "Opened “{}”."), ("Creato «{}» ({} MB).", "Created “{}” ({} MB)."),
+    ("Salva «{}» come file unico", "Save “{}” as a single file"),
+    ("Non riesco a ripristinare: {*}", "Can't restore: {*}"), ("Non riesco ad aprirlo: {*}", "Can't open it: {*}"),
+    ("Non riesco ad aprire la cartella: {*}", "Can't open the folder: {*}"), ("Non riesco a eliminarlo: {*}", "Can't delete it: {*}"),
+    ("Non riesco a eliminarla: {*}", "Can't delete it: {*}"), ("Non riesco a spostarla: {*}", "Can't move it: {*}"),
+    ("Non riesco a importarla: {*}", "Can't import it: {*}"), ("Non riesco ad aprire la pagina: {*}", "Can't open the page: {*}"),
+    ("Non riesco a creare il file unico: {*}", "Can't create the single file: {*}"),
+    ("Non riesco a leggere il progetto: {*}", "Can't read the project: {*}"), ("Non riesco a creare la cartella: {*}", "Can't create the folder: {*}"),
+    ("Non riesco: {*}", "Can't: {*}"), ("Errore all'avvio: {*}", "Error at start: {*}"),
+    ("Tolgo solo i passi di questa ripresa: «{}» resta com'era. I passi tolti vanno nei backup.",
+     "I only remove the steps of this resume: “{}” stays as it was. Removed steps go to the backups."),
+    ("Non c'è niente da salvare: la cartella vuota «{}» verrà eliminata.", "There is nothing to save: the empty folder “{}” will be deleted."),
+    ("La cartella «{}» va nei backup: la puoi recuperare da Impostazioni.", "The folder “{}” goes to the backups: you can recover it from Settings."),
+    ("Ripresa annullata: «{}» è com'era prima.", "Resume cancelled: “{}” is as it was before."),
+    ("Non sono riuscito ad annullare. «{}» è rimasta com'era.{*}", "I couldn't cancel. “{}” stayed as it was.{*}"),
+    ("Errore nel salvare. I passi sono in «{}».{*}", "Error while saving. The steps are in “{}”.{*}"),
+    (" Non rinominato: resta «{}».", " Not renamed: it stays “{}”."), (" Errori: {} (il primo: {}).", " Errors: {} (the first: {})."),
+    ("Report non creato ({}). Scrivi a {}.", "Report not created ({}). Write to {}."), ("Segnalazione {} {}", "Report {} {}"),
+    ("{} è già aperto: l'ho riportato in primo piano.", "{} is already open: I brought it to the front."),
+    # titoli dei passi
+    ("Scorciatoia {*}", "Shortcut {*}"), ("Premuto {*}", "Pressed {*}"), ("Digitato «{}» e premuto {*}", "Typed «{}» and pressed {*}"),
+    ("Digitato «{}»", "Typed «{}»"), ("tasto {}", "key {}"), ("{} (ripresa)", "{} (resumed)"),
+    ("Registrazione ripresa · {*}, ore {}", "Recording resumed · {*}, at {}"),
+    # finestre
+]
+_EN_GIORNI = {"lunedì": "Monday", "martedì": "Tuesday", "mercoledì": "Wednesday", "giovedì": "Thursday", "venerdì": "Friday",
+              "sabato": "Saturday", "domenica": "Sunday"}
+_EN_MESI = {"gennaio": "January", "febbraio": "February", "marzo": "March", "aprile": "April", "maggio": "May", "giugno": "June",
+            "luglio": "July", "agosto": "August", "settembre": "September", "ottobre": "October", "novembre": "November",
+            "dicembre": "December"}
+_RX_DATA = re.compile(r"(lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica) (\d{1,2}) (gennaio|febbraio|marzo|aprile|maggio|giugno|"
+                      r"luglio|agosto|settembre|ottobre|novembre|dicembre) (\d{4})")
+
+
+def _compila_pattern(it: str, en: str):
+    pezzi = re.split(r"(\{\*\}|\{\})", it)
+    rx, rec = "", []
+    for p in pezzi:
+        if p == "{}":
+            rx += "(.*?)"
+            rec.append(False)
+        elif p == "{*}":
+            rx += "(.*?)"
+            rec.append(True)
+        else:
+            rx += re.escape(p)
+    return re.compile(rx, re.S), en, rec
+
+
+_RX_EN = [_compila_pattern(a, b) for a, b in _PATTERNS]
+
+
+def _tr_uno(s: str) -> str:
+    r = EN.get(s)
+    if r is not None:
+        return r
+    m = _RX_DATA.fullmatch(s)
+    if m:
+        return f"{_EN_GIORNI[m.group(1)]} {m.group(2)} {_EN_MESI[m.group(3)]} {m.group(4)}"
+    for rx, en, rec in _RX_EN:
+        m = rx.fullmatch(s)
+        if m:
+            parti = [tr(g) if r_ else g for g, r_ in zip(m.groups(), rec)]
+            # data e simili dentro i pezzi tradotti
+            return en.replace("{*}", "{}").format(*parti)
+    return s
+
+
+def tr(s):
+    """Traduce una scritta dell'interfaccia nella lingua scelta (l'italiano resta com'è)."""
+    if LINGUA == "it" or not isinstance(s, str) or len(s) < 2:
+        return s
+    r = _TR_CACHE.get(s)
+    if r is not None:
+        return r
+    out = _tr_uno(s)
+    if out == s:
+        if "\n" in s:                                    # un testo su più righe: riga per riga
+            out = "\n".join(tr(r_) for r_ in s.split("\n"))
+        else:
+            for sep in ("  ·  ", " · ", " — ", "+"):          # pezzi separati da un punto centrale
+                if sep in s:
+                    out = sep.join(tr(r_) for r_ in s.split(sep))
+                    break
+    if len(_TR_CACHE) > 4000:
+        _TR_CACHE.clear()
+    _TR_CACHE[s] = out
+    return out
+
+
+class CanvasT(tk.Canvas):
+    """Canvas che traduce da solo le scritte (create_text e itemconfigure(text=...))."""
+
+    def create_text(self, *a, **kw):
+        if LINGUA != "it" and isinstance(kw.get("text"), str):
+            kw["text"] = tr(kw["text"])
+        return super().create_text(*a, **kw)
+
+    def itemconfigure(self, tagOrId, cnf=None, **kw):
+        if LINGUA != "it" and isinstance(kw.get("text"), str):
+            kw["text"] = tr(kw["text"])
+        if cnf is None:
+            return super().itemconfigure(tagOrId, **kw)
+        return super().itemconfigure(tagOrId, cnf, **kw)
+
+    itemconfig = itemconfigure
+
+
+# Scritte della pagina HTML (testi e attributi, così come stanno nel modello). Si applicano in ordine.
+HTML_EN = [
+    ('title="Cerca nei passi (Ctrl+K)"', 'title="Search the steps (Ctrl+K)"'),
+    ('</span>Cerca</button>', '</span>Search</button>'),
+    ('title="Stampa e salva (Ctrl+P)"', 'title="Print and save (Ctrl+P)"'),
+    ("Clicca sul titolo o su una descrizione per modificarla, o sul cestino di un'immagine per togliere il passo: la copia si salva in una nuova cartella «_modificato».",
+     "Click the title or a description to edit it, or the trash can on an image to remove the step: the copy is saved in a new folder “_modificato”."),
+    ('id="bann" type="button">Annulla<', 'id="bann" type="button">Cancel<'),
+    ('id="bsal" type="button">Salva copia<', 'id="bsal" type="button">Save copy<'),
+    ('<h2 id="tvt">Cerca<small', '<h2 id="tvt">Search<small'),
+    ('Chiudi (Esc)', 'Close (Esc)'),
+    ('placeholder="Cerca parole nei passi…"', 'placeholder="Search words in the steps…"'),
+    ('title="Distingui maiuscole e minuscole"', 'title="Match case"'),
+    ('>Tutte le parole<', '>All words<'), ('>Una qualsiasi<', '>Any word<'), ('>Frase esatta<', '>Exact phrase<'), ('>Filtri<', '>Filters<'),
+    ('-parola esclude una parola · "tra virgolette" cerca una frase', '-word excludes a word · "in quotes" searches a phrase'),
+    ('<span>Cerca in</span>', '<span>Search in</span>'), ('>Descrizioni<', '>Descriptions<'), ('>Testi digitati<', '>Typed text<'),
+    ('>Titoli delle finestre<', '>Window titles<'), ('<span>Azione</span>', '<span>Action</span>'),
+    ('data-t="1">Tutte<', 'data-t="1">All<'), ('data-t="0">Nessuna<', 'data-t="0">None<'),
+    ('<span>Finestra</span>', '<span>Window</span>'), ('placeholder="Trova una finestra…"', 'placeholder="Find a window…"'),
+    ('<span>Mostra solo</span>', '<span>Show only</span>'),
+    ('title="Passi con la descrizione cambiata"', 'title="Steps with a changed description"'),
+    ('>Descrizioni modificate<', '>Edited descriptions<'), ('<span>Ora</span>', '<span>Time</span>'),
+    ('title="Dalle"', 'title="From"'), ('title="Alle"', 'title="To"'), ('>Azzera filtri<', '>Reset filters<'),
+    ('>Prima di salvare: collega la cartella<', '>Before saving: connect the folder<'),
+    ('Per creare la copia, il browser deve poter scrivere nella cartella che contiene i tuoi progetti. Windows ti farà scegliere la cartella: di solito basta farlo una volta.',
+     'To create the copy, the browser must be able to write to the folder that contains your projects. Windows will ask you to choose the folder: usually you only need to do it once.'),
+    ('>Ho capito<', '>Got it<'),
+    ("Apri l'immagine da sola", 'Open the image on its own'),
+    ('title="Precedente (←)"', 'title="Previous (←)"'), ('title="Successivo (→)"', 'title="Next (→)"'),
+    ('aria-label="Stampa e salva"', 'aria-label="Print and save"'), ('<h2>Stampa e salva</h2>', '<h2>Print and save</h2>'),
+    ('id="spx" type="button">Chiudi<', 'id="spx" type="button">Close<'),
+    ('<h3>Passi da includere</h3>', '<h3>Steps to include</h3>'),
+    ('id="spt" type="button">Tutti<', 'id="spt" type="button">All<'), ('id="spz" type="button">Nessuno<', 'id="spz" type="button">None<'),
+    ('<h3>Pagina</h3>', '<h3>Page</h3>'), ('riga">Formato<', 'riga">Format<'), ('riga">Orientamento<', 'riga">Orientation<'),
+    ('>Verticale<', '>Portrait<'), ('>Orizzontale<', '>Landscape<'), ('riga">Margini<', 'riga">Margins<'),
+    ('>Stretti<', '>Narrow<'), ('>Normali<', '>Normal<'), ('>Larghi<', '>Wide<'),
+    ('<h3>Disposizione</h3>', '<h3>Layout</h3>'), ('riga">Passi per pagina<', 'riga">Steps per page<'),
+    ('id="rimm">Immagini<', 'id="rimm">Images<'), ('>Grande<', '>Large<'), ('>Media<', '>Medium<'), ('>Piccola<', '>Small<'),
+    ('<h3>Contenuto</h3>', '<h3>Content</h3>'),
+    ('data-k="titolo">Titolo e data in alto<', 'data-k="titolo">Title and date at the top<'),
+    ('data-k="descr">Descrizioni dei passi<', 'data-k="descr">Step descriptions<'),
+    ('data-k="meta">Ora e finestra<', 'data-k="meta">Time and window<'),
+    ('data-k="num">Numero di pagina<', 'data-k="num">Page number<'),
+    ('Sfondo bianco (risparmia inchiostro)', 'White background (saves ink)'),
+    ('<div class="sp-zoom">Anteprima', '<div class="sp-zoom">Preview'),
+    ('title="Riduci"', 'title="Zoom out"'), ('title="Ingrandisci"', 'title="Zoom in"'), ('>Adatta<', '>Fit<'),
+    ('Per il PDF scegli «Salva come PDF» come stampante nella finestra che si apre.', 'For a PDF choose “Save as PDF” as the printer in the window that opens.'),
+    ('Elenco dei passi in testo Markdown (i link alle immagini sono relativi alla cartella del progetto)',
+     'List of the steps as Markdown text (image links are relative to the project folder)'),
+    ('>Salva elenco (.md)<', '>Save list (.md)<'), ('>Stampa / Salva PDF…<', '>Print / Save PDF…<'),
+    # script
+    ("'Tema chiaro'", "'Light theme'"), ("'Tema scuro'", "'Dark theme'"), ("'Clicca per modificare'", "'Click to edit'"),
+    ("' passi · '", "' steps · '"), ("' · versione '", "' · version '"),
+    ("'Elimina questo passo'", "'Delete this step'"), ("'Nessun passo registrato.'", "'No steps recorded.'"),
+    ('Scegli la cartella che contiene il progetto ', 'Choose the folder that contains the project '),
+    ('>I miei progetti<', '>My projects<'), ('>non questa<', '>not this one<'),
+    ('<b>1.</b> Scegli la cartella che <b>contiene</b> il progetto', '<b>1.</b> Choose the folder that <b>contains</b> the project'),
+    ('»</b>, non il progetto stesso (va bene anche la cartella con tutte le sezioni).', '»</b>, not the project itself (the folder with all the sections is fine too).'),
+    ('aria-label="Premi Seleziona cartella"', 'aria-label="Press Select folder"'),
+    ('>Seleziona cartella</text>', '>Select folder</text>'), ('>Altre cartelle…<', '>Other folders…<'),
+    ('>Annulla</text>', '>Cancel</text>'), ('>Seleziona</text>', '>Select</text>'),
+    ('<b>2.</b> Premi <b>Seleziona cartella</b> e, se il browser lo chiede, <b>Consenti modifiche</b>.',
+     '<b>2.</b> Press <b>Select folder</b> and, if the browser asks, <b>Allow changes</b>.'),
+    ("'1 modifica'", "'1 change'"), ("' modifiche'", "' changes'"),
+    ('Questo è un file unico: per fare una copia modificata apri index.html dalla cartella del progetto.',
+     'This is a single file: to make an edited copy, open index.html from the project folder.'),
+    ('Per salvare la copia serve Microsoft Edge o Google Chrome.', 'To save the copy you need Microsoft Edge or Google Chrome.'),
+    ('Il browser non permette quella cartella: scegli la cartella dei progetti (non Documenti o Desktop).',
+     "The browser doesn't allow that folder: choose the projects folder (not Documents or Desktop)."),
+    ("'Non riesco ad aprire la cartella: '", "'I can\\'t open the folder: '"),
+    ("scegli la cartella che CONTIENE «", "choose the folder that CONTAINS «"),
+    ("» (la cartella dei progetti o la sua sezione), non il progetto stesso", "» (the projects folder or its section), not the project itself"),
+    ("'Copio le immagini '", "'Copying images '"), ("✓ Creata la cartella «", "✓ Folder created «"),
+    (r"». L\'originale non è cambiato.", r"». The original has not changed."),
+    ("'Non sono riuscito a salvare: '", "'I couldn\\'t save: '"),
+    ("'senza finestra'", "'no window'"), ("'(senza titolo)'", "'(no title)'"), ("'Filtri · '", "'Filters · '"), (":'Filtri';", ":'Filters';"),
+    ("'Nessuna finestra con questo nome.'", "'No window with this name.'"),
+    ("'Non ci sono passi da cercare.'", "'There are no steps to search.'"),
+    ("'Copia il testo'", "'Copy the text'"), ("'Copiato!'", "'Copied!'"),
+    ("' di '", "' of '"), ("' passi'", "' steps'"), ("'1 passo'", "'1 step'"), ("' passo'", "' step'"),
+    ("' pagina'", "' page'"), ("' pagine'", "' pages'"), ("' selezionati'", "' selected'"), ("'Pagina '", "'Page '"),
+    ("'Nessun passo corrisponde ai filtri.'", "'No step matches the filters.'"),
+    ("'Nessun passo corrisponde alla ricerca.'", "'No step matches the search.'"),
+    ("'Nessun passo selezionato.'", "'No step selected.'"), ("Passo '", "Step '"),
+    ("'it-IT'", "'en-GB'"), ('<html lang="it"', '<html lang="en"'),
+    ("Digitato «([", "Typed «(["), ("(?: e premuto (", "(?: and pressed ("),
+]
+
+
+def tr_html(t: str) -> str:
+    """La pagina HTML nella lingua scelta (l'italiano resta com'è)."""
+    if LINGUA == "it":
+        return t
+    for it_, en_ in HTML_EN:
+        t = t.replace(it_, en_)
+    return t
+
 
 # Colore del riquadro per ogni tipo di azione (RGB). Stessi colori nella pagina HTML.
 AZIONI = {
@@ -88,7 +475,8 @@ CX, CW = LARG_LATERALE + 36, 500         # dove comincia e quanto è largo il co
 COL_B = 282                              # seconda colonna dei campi affiancati (la prima parte da CX)
 
 
-SCENE_ANIMATE = {"avvio", "sezioni", "impostazioni", "progetti", "scegli", "sezione_nome", "app", "backup", "compressione"}
+SCENE_ANIMATE = {"avvio", "sezioni", "impostazioni", "progetti", "scegli", "sezione_nome", "app", "backup", "compressione",
+                 "notifiche"}
 ANIM_SEC = 0.20      # durata dell'animazione di entrata
 ANIM_SCARTO = 14     # di quanto sale il contenuto (punti)
 
@@ -160,6 +548,7 @@ CONFIG_DEFAULT = {
     "tasto_pausa": "f10",
     "tasto_fine": "f9",
     "registra_testo_digitato": True,
+    "lingua": "",
     "pausa_digitazione_sec": 1.2,
     "tema": "scuro",
     "nascondi_barra": True,
@@ -174,6 +563,11 @@ CONFIG_DEFAULT = {
     "vm_osserva": True,         # in modalità VM: salva un passo «Schermata cambiata» quando lo schermo della macchina cambia
     "barra_chiusa": False,      # barra laterale ridotta alle sole icone
     "animazioni": True,         # dissolvenza e piccolo scorrimento quando si cambia schermata
+    "agg_popup": True,          # alla scoperta di una versione nuova, oltre che in «Notifiche», si apre anche la finestrella
+    "notifiche_errori": True,   # i possibili errori (quelli che finiscono nel log) compaiono anche in «Notifiche»
+    "aggiornamenti": True,      # avvisa quando su GitHub esce una versione stabile più nuova (un controllo al giorno)
+    "agg_ultimo": 0,            # quando è stato fatto l'ultimo controllo (secondi, per non farne più di uno al giorno)
+    "agg_ignorata": "",         # versione per cui hai scelto «Non ora»
     "sezione_corrente": "",     # sezione scelta nella Home (nome della cartella dentro la cartella dei progetti; vuoto = nessuna)
 }
 
@@ -292,6 +686,94 @@ def carica_config() -> dict:
             except OSError:
                 pass
     return cfg
+
+
+# --------------------------------------------------------------------------
+# Notifiche: nuove versioni e possibili errori. Restano in un file; togliere una notifica non cancella nulla dal log.
+# --------------------------------------------------------------------------
+NOTIFICHE_MAX = 30
+_coda_errori: "queue.SimpleQueue" = queue.SimpleQueue()   # il log può scrivere da qualunque thread: l'interfaccia la svuota
+
+
+def _file_notifiche() -> Path:
+    return CONFIG_DIR / "notifiche.json"
+
+
+def notifiche_carica() -> list:
+    try:
+        dati = json.loads(_file_notifiche().read_text(encoding="utf-8"))
+        return [n for n in dati if isinstance(n, dict) and n.get("id") and n.get("tipo")][:NOTIFICHE_MAX]
+    except Exception:
+        return []
+
+
+def notifiche_salva(lista: list) -> None:
+    try:
+        _file_notifiche().write_text(json.dumps(lista[:NOTIFICHE_MAX], ensure_ascii=False, indent=1), encoding="utf-8")
+    except Exception:
+        pass
+
+
+class GestoreNotifiche(logging.Handler):
+    """Ogni riga di log di livello ERRORE finisce anche in coda per diventare una notifica (il log resta com'è)."""
+
+    def emit(self, record):
+        try:
+            if record.levelno < logging.ERROR:
+                return
+            righe = [r for r in record.getMessage().strip().splitlines() if r.strip()]
+            titolo = righe[0].rstrip(":") if righe else "Errore"
+            if record.exc_info and record.exc_info[1] is not None:
+                dettaglio = f"{type(record.exc_info[1]).__name__}: {record.exc_info[1]}"
+            else:
+                dettaglio = righe[-1] if len(righe) > 1 else ""
+            _coda_errori.put((titolo, dettaglio[:240]))
+        except Exception:
+            pass
+
+
+_log.addHandler(GestoreNotifiche())
+
+
+def versione_tupla(testo) -> tuple | None:
+    """«v2.10» -> (2, 10). Se non è un numero di versione semplice (es. «v3-prova») restituisce None."""
+    m = re.fullmatch(r"v?(\d+(?:\.\d+){0,3})", str(testo or "").strip(), re.I)
+    return tuple(int(x) for x in m.group(1).split(".")) if m else None
+
+
+def scegli_release(lista, attuale: str = VERSION):
+    """Dalla lista delle release di GitHub prende la più nuova che sia stabile e più recente di quella in uso."""
+    mia = versione_tupla(attuale) or (0,)
+    migliore = None
+    for r in lista if isinstance(lista, list) else []:
+        if not isinstance(r, dict) or r.get("draft") or r.get("prerelease"):
+            continue
+        v = versione_tupla(r.get("tag_name"))
+        if v is None or v <= mia:
+            continue
+        testo = f"{r.get('name') or ''}\n{r.get('body') or ''}"
+        if not re.search(r"\b" + re.escape(AGG_PAROLA) + r"\b", testo, re.I):
+            continue
+        if migliore is None or v > migliore[0]:
+            migliore = (v, r)
+    if migliore is None:
+        return None
+    r = migliore[1]
+    url = str(r.get("html_url") or "")
+    if not url.startswith("https://github.com/"):
+        url = f"https://github.com/{GITHUB_REPO}/releases"
+    tag = str(r.get("tag_name"))
+    return {"versione": tag.lstrip("vV"), "tag": tag, "url": url}
+
+
+def cerca_aggiornamento(timeout: float = 6.0):
+    """Una richiesta a GitHub (pubblica, senza accessi). Restituisce la release stabile più nuova oppure None.
+    Se manca internet o GitHub non risponde solleva un errore: chi chiama lo gestisce."""
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=20",
+        headers={"User-Agent": f"RegistratoreAzioni/{VERSION}", "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return scegli_release(json.loads(r.read().decode("utf-8")))
 
 
 def salva_config(cfg: dict) -> None:
@@ -1149,6 +1631,10 @@ def _istanza_unica() -> bool:
     in primo piano, mostra un avviso e restituisce False (il programma deve chiudersi)."""
     global _MUTEX, _EVENTO
     try:
+        imposta_lingua(carica_config().get("lingua") or lingua_sistema())
+    except Exception:
+        pass
+    try:
         k = ctypes.WinDLL("kernel32", use_last_error=True)
         k.CreateMutexW.restype = ctypes.c_void_p
         k.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
@@ -1163,8 +1649,8 @@ def _istanza_unica() -> bool:
         if _EVENTO:
             k.SetEvent(_EVENTO)
         ctypes.windll.user32.MessageBoxW(
-            0, f"{APP} è già aperto: l'ho riportato in primo piano.\n\n"
-               "Se non lo vedi, controlla la barra delle applicazioni.",
+            0, tr(f"{APP} è già aperto: l'ho riportato in primo piano.") + "\n\n"
+               + tr("Se non lo vedi, controlla la barra delle applicazioni."),
             APP, 0x40 | 0x40000)  # icona info + sempre in primo piano
         return False
     except Exception:
@@ -3040,8 +3526,10 @@ def genera_html(cartella: Path, titolo: str, steps: list, nome_modo: str, creato
     """Scrive la pagina del progetto. Con incorpora=True le immagini finiscono dentro la pagina (file unico)."""
     if incorpora:
         steps = [dict(st, img=_img_in_base64(Path(cartella), st["img"])) if st.get("img") else st for st in steps]
+    if LINGUA != "it":   # nell'altra lingua anche le frasi dei passi («Clic sinistro», «Digitato…») si traducono
+        steps = [dict(st, testo=tr(st["testo"])) if isinstance(st.get("testo"), str) else st for st in steps]
     dati = {"progetto": Path(cartella).name, "titolo": titolo, "creato": creato,
-            "modalita": nome_modo, "versione": versione, "passi": steps}
+            "modalita": tr(nome_modo), "versione": tr(versione) if versione else versione, "passi": steps}
     json_dati = json.dumps(dati, ensure_ascii=False).replace("<", "\\u003c")
     blocco = f'<!--DATI--><script id="dati" type="application/json">{json_dati}</script><!--/DATI-->'
     logo = logo_base64()
@@ -3051,13 +3539,13 @@ def genera_html(cartella: Path, titolo: str, steps: list, nome_modo: str, creato
     colori_css = "\n".join(
         f".passo[data-az={k}],.pb[data-az={k}],.tv-r[data-az={k}],.chip[data-az={k}],.ck[data-az={k}]{{--az:#{r:02x}{g:02x}{b:02x}}}"
         for k, (_nome, (r, g, b)) in AZIONI.items())
-    pagina = (HTML_TEMPLATE
+    pagina = (tr_html(HTML_TEMPLATE)
               .replace("__TEMA__", tema)
               .replace("__TITOLO__", html.escape(titolo))
               .replace("__FAVICON__", favicon)
               .replace("__LOGO__", img_logo)
               .replace("__COLORI_CSS__", colori_css)
-              .replace("__AZIONI__", json.dumps({k: v[0] for k, v in AZIONI.items()}, ensure_ascii=False))
+              .replace("__AZIONI__", json.dumps({k: tr(v[0]) for k, v in AZIONI.items()}, ensure_ascii=False))
               .replace("__DATI__", blocco))
     out = Path(out) if out else Path(cartella) / "index.html"
     scrivi_testo_atomico(out, pagina)
@@ -3095,6 +3583,8 @@ DEMO_FILE = "demo.html"
 def apri_pagina(nome: str, ancora: str = "") -> bool:
     """Apre una pagina HTML inclusa nell'exe (guida, demo) nel browser predefinito, se serve già sul punto giusto."""
     try:
+        if LINGUA == "en" and risorsa(nome.replace(".html", "_en.html")).is_file():
+            nome = nome.replace(".html", "_en.html")      # la versione inglese, se c'è
         f = risorsa(nome)
         if not f.is_file():
             return False
@@ -3263,6 +3753,137 @@ def icona_pil(dim: int) -> Image.Image:
     return im.resize((dim, dim), Image.Resampling.LANCZOS)
 
 
+def _disco_luce(base: Image.Image, cx, cy, r, c1, c2, riempi, rim=1.0) -> None:
+    """Grande cerchio sfumato (solo la parte che entra nell'immagine): bordo luminoso blu -> viola e riempimento tenue."""
+    W, H = base.size
+    m = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(m).ellipse([cx - r, cy - r, cx + r, cy + r], fill=255)
+    m = m.filter(ImageFilter.GaussianBlur(1.3))                   # bordo morbido, senza scalini
+    sfuma = m.filter(ImageFilter.GaussianBlur(max(2, r * 0.07)))
+    alone = ImageChops.subtract(m, sfuma)                         # luce solo appena dentro il bordo
+    sottile = ImageChops.subtract(m, m.filter(ImageFilter.MinFilter(3)))
+    grad = sfumatura(W, H, [c1, c2], verticale=False).convert("RGBA")
+    a = alone.point(lambda v: min(255, int(v * 0.9 * rim)))
+    a = ImageChops.add(a, m.point(lambda v: int(v * riempi)))
+    a = ImageChops.add(a, sottile.point(lambda v: int(v * 0.8 * rim)))
+    grad.putalpha(a)
+    base.alpha_composite(grad)
+
+
+def img_sfondo_benvenuto(w: int, h: int) -> Image.Image:
+    """Sfondo del benvenuto: blu notte con due grandi curve luminose (in alto a destra e in basso a sinistra)."""
+    f = 2
+    W, H = max(8, w // f), max(8, h // f)
+    base = sfumatura(W, H, [(5, 8, 28), (7, 11, 40), (9, 14, 52)], True).convert("RGBA")
+    _disco_luce(base, W * 1.08, -H * 0.55, H * 0.80, (40, 90, 255), (170, 70, 255), 0.05)
+    _disco_luce(base, W * 0.0, H * 1.55, H * 0.76, (30, 80, 255), (90, 90, 255), 0.22, 0.8)
+    return base.resize((w, h), Image.Resampling.BICUBIC).convert("RGB")
+
+
+def _font_pil(grassetto=True, dim=100):
+    nomi = (("seguisb.ttf", "segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf") if grassetto
+            else ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf"))
+    for nome in nomi:
+        try:
+            return ImageFont.truetype(nome, dim)
+        except OSError:
+            continue
+    return None
+
+
+def img_testo_sfumato(testo: str, larg: int, c1, c2):
+    """Testo con colore che passa da c1 a c2, largo larg pixel. None se non c'e' un carattere adatto."""
+    f = _font_pil(True, 100)
+    if f is None:
+        return None
+    w0 = max(1, int(f.getlength(testo)))
+    f = _font_pil(True, max(8, int(100 * larg / w0)))
+    asc, disc = f.getmetrics()
+    W, H = int(f.getlength(testo)) + 4, asc + disc + 4
+    m = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(m).text((2, 2), testo, font=f, fill=255)
+    im = sfumatura(W, H, [c1, c2], verticale=False).convert("RGBA")
+    im.putalpha(m)
+    return im
+
+
+def img_logo_benvenuto(d: int) -> Image.Image:
+    """L'icona con un bordo sottile e un alone viola morbido intorno."""
+    pad = int(d * 0.4)
+    out = Image.new("RGBA", (d + 2 * pad, d + 2 * pad), (0, 0, 0, 0))
+    alone = Image.new("RGBA", out.size, (0, 0, 0, 0))
+    ImageDraw.Draw(alone).rounded_rectangle([pad, pad, pad + d, pad + d], radius=int(d * 0.22), fill=(110, 70, 255, 120))
+    out.alpha_composite(alone.filter(ImageFilter.GaussianBlur(pad * 0.45)))
+    out.alpha_composite(icona_pil(d), (pad, pad))
+    out.alpha_composite(_capa_rr(d, d, int(d * 0.22), None, (120, 130, 255, 170), 2), (pad, pad))
+    return out
+
+
+def img_bandiera(codice: str, h: int) -> Image.Image:
+    """Piccola bandiera disegnata (3:2, angoli arrotondati): «it» tricolore, «en» Union Jack. Niente file da copiare."""
+    S = 6
+    H = h * S
+    W = int(H * 1.5)
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    if codice == "it":
+        t = W // 3
+        d.rectangle([0, 0, t, H], fill=(0, 146, 70, 255))
+        d.rectangle([t, 0, 2 * t, H], fill=(246, 246, 246, 255))
+        d.rectangle([2 * t, 0, W, H], fill=(206, 43, 55, 255))
+    else:
+        d.rectangle([0, 0, W, H], fill=(1, 33, 105, 255))
+        for a, b in (((0, 0), (W, H)), ((0, H), (W, 0))):
+            d.line([a, b], fill=(255, 255, 255, 255), width=int(H * 0.22))
+        for a, b in (((0, 0), (W, H)), ((0, H), (W, 0))):
+            d.line([a, b], fill=(200, 16, 46, 255), width=int(H * 0.08))
+        d.rectangle([0, H * 0.5 - H * 0.17, W, H * 0.5 + H * 0.17], fill=(255, 255, 255, 255))
+        d.rectangle([W * 0.5 - H * 0.17, 0, W * 0.5 + H * 0.17, H], fill=(255, 255, 255, 255))
+        d.rectangle([0, H * 0.5 - H * 0.1, W, H * 0.5 + H * 0.1], fill=(200, 16, 46, 255))
+        d.rectangle([W * 0.5 - H * 0.1, 0, W * 0.5 + H * 0.1, H], fill=(200, 16, 46, 255))
+    m = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, W - 1, H - 1], radius=int(H * 0.14), fill=255)
+    im.putalpha(ImageChops.multiply(im.getchannel("A"), m))
+    ImageDraw.Draw(im).rounded_rectangle([0, 0, W - 1, H - 1], radius=int(H * 0.14), outline=(255, 255, 255, 70), width=S)
+    return im.resize((W // S, h), Image.Resampling.LANCZOS)
+
+
+def img_icona_benv(nome: str, dim: int, colore=(255, 255, 255)) -> Image.Image:
+    """Icone dei pulsanti del benvenuto: play, demo (schermo con play), libro."""
+    S = 8
+    n = dim * S
+    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    u = n / 24.0
+    col = tuple(colore[:3]) + (255,)
+    sp = max(2, int(round(1.9 * u)))
+
+    def P(*pts):
+        return [(x * u, y * u) for x, y in pts]
+    if nome == "play":
+        d.polygon(P((6.5, 3.5), (20.5, 12), (6.5, 20.5)), fill=col)
+        d.line(P((6.5, 3.5), (20.5, 12), (6.5, 20.5), (6.5, 3.5)), fill=col, width=int(1.6 * u), joint="curve")
+    elif nome == "demo":
+        d.rounded_rectangle([2.5 * u, 3.5 * u, 21.5 * u, 16.5 * u], radius=2.2 * u, outline=col, width=sp)
+        d.polygon(P((10, 7.3), (15, 10), (10, 12.7)), fill=col)
+        d.line(P((12, 16.5), (12, 20)), fill=col, width=sp)
+        d.line(P((8, 20.2), (16, 20.2)), fill=col, width=sp)
+    elif nome == "globo":
+        d.ellipse([3 * u, 3 * u, 21 * u, 21 * u], outline=col, width=sp)
+        d.ellipse([8.2 * u, 3 * u, 15.8 * u, 21 * u], outline=col, width=max(2, sp // 2 + 1))
+        d.line(P((3, 12), (21, 12)), fill=col, width=max(2, sp // 2 + 1))
+    elif nome == "spunta":
+        d.line(P((5, 12.5), (10, 17.5), (19, 7)), fill=col, width=sp, joint="curve")
+    elif nome == "giu":
+        d.line(P((6, 9.5), (12, 15.5), (18, 9.5)), fill=col, width=sp, joint="curve")
+    else:  # libro aperto
+        d.line(P((12, 6.5), (9, 4.8), (3, 4.8), (3, 18.2), (9, 18.2), (12, 19.8), (15, 18.2), (21, 18.2), (21, 4.8),
+                 (15, 4.8), (12, 6.5)), fill=col, width=sp, joint="curve")
+        d.line(P((12, 6.5), (12, 19.8)), fill=col, width=sp)
+    return im.resize((dim, dim), Image.Resampling.LANCZOS)
+
+
+
 def icona_nav(nome: str, dim: int, colore) -> Image.Image:
     """Icone a tratto della barra laterale (home, sezioni, impostazioni), disegnate con Pillow."""
     S = 8
@@ -3293,6 +3914,11 @@ def icona_nav(nome: str, dim: int, colore) -> Image.Image:
                fill=col, width=sp, joint="curve")
         d.line(P((12, 8.2), (12, 11.6)), fill=col, width=sp)
         d.ellipse([10.95 * u, 12.9 * u, 13.05 * u, 15 * u], fill=col)
+    elif nome == "notifiche":  # campanella
+        d.line(P((5, 17.5), (7, 15.5), (7, 11), (8.2, 7.8), (10.4, 6.2), (12, 5.8), (13.6, 6.2), (15.8, 7.8), (17, 11),
+                 (17, 15.5), (19, 17.5), (5, 17.5)), fill=col, width=sp, joint="curve")
+        d.line(P((12, 3.6), (12, 5.8)), fill=col, width=sp)
+        d.line(P((10, 20.4), (14, 20.4)), fill=col, width=sp)
     elif nome == "menu":  # tre lineette
         for y_ in (7, 12, 17):
             d.line(P((4.5, y_), (19.5, y_)), fill=col, width=sp)
@@ -3444,6 +4070,7 @@ class App:
         self._ImageTk = ImageTk
         self._prima_volta = not CONFIG_FILE.exists()  # nessuna config = presunta prima volta (va letto prima di salvare)
         self.cfg = carica_config()
+        imposta_lingua(self.cfg.get("lingua") or lingua_sistema())
         self.tema = self.cfg.get("tema") if self.cfg.get("tema") in TEMI else "scuro"
         TEMA_HTML = self.tema
         imposta_barra(bool(self.cfg.get("barra_chiusa", False)))
@@ -3454,7 +4081,10 @@ class App:
             self._prima_volta = False  # config persa ma progetti già presenti (o benvenuto già visto): non è la prima volta
 
         self.root = tk.Tk()
+        self.root.withdraw()   # si mostra solo a schermata pronta: niente finestra che si allarga o si riempie a pezzi
         self.root.title(APP)
+        _titolo0 = self.root.title
+        self.root.title = lambda s_=None: _titolo0(tr(s_)) if s_ is not None else _titolo0()
         self.root.resizable(False, False)
         self.root.protocol("WM_DELETE_WINDOW", self._chiudi)
         self.root.bind("<Configure>", self._su_configure)
@@ -3464,7 +4094,7 @@ class App:
             self.k = max(1.0, float(self.root.winfo_fpixels("1i")) / 96.0)
         except Exception:
             self.k = 1.0
-        self.cv = tk.Canvas(self.root, highlightthickness=0, bd=0, bg=self.c["grad"][0])  # mai bianco, nemmeno per un attimo
+        self.cv = CanvasT(self.root, highlightthickness=0, bd=0, bg=self.c["grad"][0])  # mai bianco, nemmeno per un attimo
         self.cv.pack(fill="both", expand=True)
         self._vecchi_cv = []     # canvas delle schermate sostituite, da eliminare appena la nuova è a video
         self._barre = []         # barre di scorrimento della scena corrente
@@ -3490,6 +4120,17 @@ class App:
         self._senza_bordo = False
         self._righe_msg = 1
         self._imp_y = 0
+        self._agg = None          # release stabile più nuova trovata (dict) oppure None
+        self._agg_stato = ''      # testo per Impostazioni: controllo in corso, aggiornato, errore
+        self._agg_ris = None      # risultato del controllo, consegnato dal thread
+        self._agg_manuale = False
+        self._agg_pop_pendente = False   # c'è una novità da mostrare nella finestrella
+        self._pop_att = False
+        self._pop_tok = 0
+        self._notifiche = notifiche_carica()
+        self._not_pulisci_agg()
+        self.root.after(1500, self._not_poll)
+        self.root.after(4000, self._agg_avvio)
         self._hover = False
         self._ico_stato = None
         self._tick = 0
@@ -3502,6 +4143,19 @@ class App:
             self._scena_benvenuto()
         else:
             self._scena_avvio(pos="centro")
+        self.root.after(1500, self._mostra_finestra)   # rete di sicurezza: la finestra non deve restare nascosta
+        try:
+            self.root.update_idletasks()
+        except tk.TclError:
+            pass
+        self._mostra_finestra()
+
+    def _mostra_finestra(self):
+        try:
+            if self.root.state() == "withdrawn":
+                self.root.deiconify()
+        except tk.TclError:
+            pass
 
     @property
     def c(self):
@@ -3557,7 +4211,7 @@ class App:
         self._senza_bordo = senza_bordo
 
     def _nuovo_canvas(self):
-        cv = tk.Canvas(self.root, highlightthickness=0, bd=0)
+        cv = CanvasT(self.root, highlightthickness=0, bd=0)
         cv.place(x=0, y=0, relwidth=1, relheight=1)
         cv.bind("<Button-1>", self._barre_premi, add="+")
         cv.bind("<B1-Motion>", self._barre_muovi, add="+")
@@ -3676,7 +4330,10 @@ class App:
         hw = hwnd_finestra(self.root)
         if senza_bordo:
             self._titolo_prec = None
-            arrotonda_finestra(hw, W, H, min(H, self._px(40)))
+            if pos == "schermo":
+                togli_arrotondamento(hw)
+            else:
+                arrotonda_finestra(hw, W, H, min(H, self._px(40)))
         else:
             chiave_t = (hw, self.tema, self.c["grad"][0])
             if chiave_t != getattr(self, "_titolo_prec", None):  # ogni volta ridisegnerebbe la barra del titolo
@@ -3687,7 +4344,9 @@ class App:
     def _posiziona(self, W, H, pos):
         r = self.root
         sw, sh = r.winfo_screenwidth(), r.winfo_screenheight()
-        if pos == "alto_dx":
+        if pos == "schermo":      # benvenuto: copre tutto lo schermo
+            W, H, x, y = sw, sh, 0, 0
+        elif pos == "alto_dx":
             x, y = sw - W - self._px(24), self._px(10)
         elif pos == "centro":
             x, y = (sw - W) // 2, max(10, (sh - H) // 3)
@@ -3737,7 +4396,7 @@ class App:
         f = tkfont.Font(font=font)
         massimo = max(1, self._px(larg))
         n = 0
-        for par in str(testo).split("\n"):
+        for par in tr(str(testo)).split("\n"):
             n += 1
             riga = ""
             for parola in par.split(" "):
@@ -3757,7 +4416,7 @@ class App:
         """Accorcia un testo lungo (es. un percorso) con «…» in mezzo, così sta in larg pixel logici."""
         f = tkfont.Font(font=font)
         massimo = self._px(larg)
-        t = str(testo)
+        t = tr(str(testo))
         if f.measure(t) <= massimo:
             return t
         testa = t[:3]
@@ -3881,7 +4540,7 @@ class App:
                 self._scena_avvio(msg=testo, ok=ok)
                 return
         if getattr(self, "t_msg", None) and self.scena in ("avvio", "progetti", "backup", "sezioni", "scegli",
-                                                           "sezione_nome"):
+                                                           "sezione_nome", "notifiche"):
             self.cv.itemconfig(self.t_msg, text=testo, fill=self.c["ok"] if ok else self.c["err"])
 
     # ---- barra laterale (Home · Sezioni · Impostazioni) ----
@@ -3958,7 +4617,8 @@ class App:
             voce(72 + i * 48, chiave, testo, cmd, on=chiave == attiva)
 
         # in basso: Guida e Segnala, con la stessa grafica delle voci sopra
-        self.cv.create_line(px(18), px(self.h - 144), px(L - 18), px(self.h - 144), fill=c["linea"])
+        self.cv.create_line(px(18), px(self.h - 186), px(L - 18), px(self.h - 186), fill=c["linea"])
+        voce(self.h - 174, "notifiche", "Notifiche", self._scena_notifiche, on=attiva == "notifiche", h=38, font=FONT_S)
         voce(self.h - 132, "guida", "Guida", self._guida, h=38, font=FONT_S)
         voce(self.h - 90, "segnala", "Segnala", self._segnala, h=38, font=FONT_S)
 
@@ -3966,6 +4626,28 @@ class App:
             self._testo(26, self.h - 30, f"v{VERSION}", FONT_S, c["mut"])
         for i in self.cv.find_all()[prima:]:
             self.cv.addtag_withtag("fisso", i)
+        self._badge()
+
+    def _badge(self):
+        """Il numerino rosso sulla campanella: quante notifiche ci sono. Si aggiorna senza ridisegnare la schermata."""
+        try:
+            self.cv.delete("badge")
+        except tk.TclError:
+            return
+        n = len(self._notifiche)
+        if not n or self.scena not in SCENE_ANIMATE:
+            return
+        c, px = self.c, self._px
+        chiusa = bool(self.cfg.get("barra_chiusa", False))
+        x = (LARG_LATERALE / 2 + 9) if chiusa else 40
+        y = self.h - 174 + 6
+        D_ = px(16)
+        pall = self._foto(_capa_rr(D_, D_, D_ // 2, _rgb(c["rec"]) + (255,)))
+        a = self.cv.create_image(px(x), px(y), image=pall, anchor="center", tags=("badge", "fisso"))
+        b = self.cv.create_text(px(x), px(y), text=str(n) if n < 10 else "9+", font=("Segoe UI Semibold", 7),
+                                fill="#ffffff", tags=("badge", "fisso"))
+        for i in (a, b):
+            self.cv.tag_bind(i, "<Button-1>", lambda _e: self._scena_notifiche())
 
     def _barra_alterna(self):
         """Chiude o apre la barra laterale e ridisegna la schermata (con l'animazione)."""
@@ -4001,7 +4683,9 @@ class App:
         if prima:
             prima()
         if s_ == "sezioni":
-            self._scena_sezioni()
+            self._scena_sezioni(sposta=getattr(self, "_sposta_att", None))
+        elif s_ == "notifiche":
+            self._scena_notifiche()
         elif s_ == "impostazioni":
             self._scena_impostazioni()
         elif s_ == "progetti":
@@ -4104,6 +4788,7 @@ class App:
         dv = 90 if sezioni else 0     # seconda riga (Sezione) solo se ci sono sezioni
         dm = 52 if vm_on else 0       # spazio per il tasto «Avvia registrazione avanzata»
         y_msg = 356 + dv + dm
+        self._pop_att = False   # la finestrella degli aggiornamenti, se c'era, sparisce con la schermata
         tot = max(440, y_msg + 14 * righe + 50)
         vis = self._h_vis()
         self._scena("avvio", LARG_PAG, vis, pos)
@@ -4165,6 +4850,8 @@ class App:
         self.t_msg = self._testo(CX, y_msg, "", FONT_S, c["ok"], width=CW)
         if msg:
             self._msg(msg, ok)
+        if self._agg and self._agg_pop_pendente and self.cfg.get("aggiornamenti", True):
+            self.root.after(450, self._agg_popup)   # dopo l'animazione di entrata della schermata
         self.root.bind("<Return>", lambda _e: self._avvia())
         self._scorri_scena(tot, vis)
 
@@ -4175,34 +4862,339 @@ class App:
             self.cfg["modalita_corrente"] = nome
             salva_config(self.cfg)
 
-    # ---- benvenuto: compare solo alla presunta prima volta ----
+    # ---- benvenuto: compare solo alla presunta prima volta, a tutto schermo, con dissolvenza in entrata e in uscita ----
+    def _bottone_benv(self, x, y, w, h, testo, icona, cmd, primario=False):
+        """Pulsante del benvenuto: icona + testo centrati; il principale e' pieno (blu -> viola) con un alone."""
+        px = self._px
+        W, H, R = px(w), px(h), px(h / 2)
+        pad = px(16) if primario else 0
+        if primario:
+            c1, c2 = (45, 105, 255), (178, 66, 252)
+            def fai(c1, c2, a):
+                im = Image.new("RGBA", (W + 2 * pad, H + 2 * pad), (0, 0, 0, 0))
+                ombra = Image.new("RGBA", im.size, (0, 0, 0, 0))
+                ImageDraw.Draw(ombra).rounded_rectangle([pad, pad + px(6), pad + W, pad + px(6) + H], radius=R, fill=c1 + (a,))
+                im.alpha_composite(ombra.filter(ImageFilter.GaussianBlur(pad * 0.55)))
+                im.alpha_composite(img_bottone(W, H, R, c1, c2), (pad, pad))
+                return im
+            n, o = fai(c1, c2, 120), fai(_mix(c1, (255, 255, 255), .16), _mix(c2, (255, 255, 255), .16), 170)
+        else:
+            n = _capa_rr(W, H, R, (255, 255, 255, 13), (140, 150, 255, 62))
+            o = _capa_rr(W, H, R, (255, 255, 255, 30), (160, 170, 255, 110))
+        pn, po = self._foto(n), self._foto(o)
+        it = self.cv.create_image(px(x) - pad, px(y) - pad, image=pn, anchor="nw")
+        fnt = ("Segoe UI Semibold" if primario else "Segoe UI", int(max(12, min(20, h * 0.26))))
+        try:
+            tw = tkfont.Font(font=fnt).measure(testo)
+        except Exception:
+            tw = int(len(testo) * fnt[1] * 1.0)
+        D_ = px(h * (0.40 if primario else 0.36))
+        gap = px(16)
+        x0 = px(x + w / 2) - (D_ + gap + tw) // 2
+        ic = self.cv.create_image(x0 + D_ // 2, px(y + h / 2), anchor="center", image=self._foto(img_icona_benv(icona, D_)))
+        tx = self.cv.create_text(x0 + D_ + gap + tw // 2, px(y + h / 2), text=testo, font=fnt, fill="#FFFFFF", anchor="center")
+        self._mani((it, ic, tx),
+                   entra=lambda _e: (self.cv.itemconfig(it, image=po), self.cv.config(cursor="hand2")),
+                   esce=lambda _e: (self.cv.itemconfig(it, image=pn), self.cv.config(cursor="")),
+                   click=lambda _e: cmd())
+
     def _scena_benvenuto(self):
-        c = self.c
-        testo = ("Vuoi vedere come funziona? La demo si apre nel browser e mostra tutto con finestre simulate: "
-                 "puoi provare ogni passaggio senza registrare niente.")
-        righe = self._righe_testo(testo, 276, FONT)
-        h_card = 32 + 18 * righe
-        y_b = 92 + h_card + 18
-        self._scena("benvenuto", 380, y_b + 104 + 34, "centro")
+        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        w, h = sw / self.k, sh / self.k
+        self._benv_uscendo = False
+        self._scena("benvenuto", w, h, "schermo", senza_bordo=True)
         self.root.title(APP)
-        self._rr(34, 92, 346, 92 + h_card, 18, c["card"], c["card_bordo"])
+        self.root.attributes("-topmost", True)   # sopra a tutto, anche alla barra di Windows
+        try:
+            self.base = img_sfondo_benvenuto(self._px(w), self._px(h))
+            self.cv.config(bg="#070B28")
+        except Exception:
+            _log.exception("Sfondo del benvenuto non disegnato")
         self._sfondo_pronto()
-        self._intestazione("Registratore azioni", "Sembra la tua prima volta qui")
-        self._testo(52, 108, testo, FONT, c["fg"], width=276)
-        self._bottone(34, y_b, 312, 48, "Guarda la demo", self._benvenuto_demo, primario=True)
-        self._bottone(34, y_b + 56, 312, 36, "Salta, faccio da solo", self._scena_avvio, font=FONT)
-        self._testo(190, y_b + 106, "Puoi riaprire la demo quando vuoi da Impostazioni.", FONT_S, c["mut"],
-                    anchor="n", width=312, justify="center")
-        self.root.bind("<Return>", lambda _e: self._benvenuto_demo())
-        self.root.bind("<Escape>", lambda _e: self._scena_avvio())
-        self.cfg["benvenuto_visto"] = True  # il popup non deve tornare, qualunque scelta si faccia
+        cv, px = self.cv, self._px
+        mx, div = w * 0.10, w * 0.57
+        colw = div - mx - 40
+        bx = w * 0.62
+        bw = max(300.0, min(540.0, w - bx - w * 0.06))
+        fam = "Segoe UI Semibold"
+        pt = int(max(24, min(54, h * 0.055)))
+
+        def larg_titolo(p):
+            try:
+                return tkfont.Font(font=(fam, p)).measure("Registratore Azioni")
+            except Exception:
+                return int(p * 1.35 * 0.56 * 19)
+        while pt > 20 and larg_titolo(pt) > px(colw):
+            pt -= 2
+        try:
+            lh = tkfont.Font(font=(fam, pt)).metrics("linespace") / self.k
+        except Exception:
+            lh = pt * 1.8
+        L = int(max(72, min(132, h * 0.14)))
+        gap1, gap2 = h * 0.045, h * 0.032
+        pts = int(max(13, min(22, h * 0.026)))
+        lh *= 0.80                                # righe del titolo ravvicinate
+        tot = L + gap1 + 2 * lh + gap2 + pts * 1.9
+        y0 = max(20.0, (h - tot) / 2 - h * 0.02)
+        ytit = y0 + L + gap1
+        ysub = ytit + 2 * lh + gap2
+        bande = []
+
+        def gruppo(nome, rett, disegna):
+            n0 = cv.find_all()[-1] if cv.find_all() else 0
+            disegna()
+            for i in cv.find_all():
+                if i > n0:
+                    cv.addtag_withtag(nome, i)
+            bande.append((nome, rett))
+
+        def logo():
+            pad = int(px(L) * 0.4)
+            cv.create_image(px(mx) - pad, px(y0) - pad, anchor="nw", image=self._foto(img_logo_benvenuto(px(L))))
+        gruppo("b0", (mx - 40, y0 - 40, mx + L + 40, y0 + L + 40), logo)
+
+        def titolo():
+            self._testo(mx, ytit, "Benvenuto in", (fam, pt), "#F4F6FF")
+            larg = larg_titolo(pt)
+            im = img_testo_sfumato("Registratore Azioni", larg, (56, 120, 255), (176, 84, 250))
+            if im is not None:
+                cv.create_image(px(mx), px(ytit + lh) - 2, anchor="nw", image=self._foto(im))
+            else:
+                self._testo(mx, ytit + lh, "Registratore Azioni", (fam, pt), "#7C8CFF")
+        gruppo("b1", (mx - 10, ytit - 6, mx + colw, ytit + 2 * lh + 10), titolo)
+
+        gruppo("b2", (mx - 10, ysub - 6, mx + colw, ysub + pts * 2.2),
+               lambda: self._testo(mx, ysub, "Un passo, uno screenshot.", ("Segoe UI", pts), "#7C86C8"))
+
+        hp, hs = max(54.0, min(96.0, h * 0.105)), max(48.0, min(84.0, h * 0.09))
+        gp = h * 0.026
+        ttot = hp + 2 * hs + 2 * gp
+        hl = max(38.0, min(48.0, h * 0.045))          # selettore della lingua, sotto ai pulsanti
+        yl = ttot + h * 0.04                          # linea sottile
+        yb = (h - (yl + 22 + hl)) / 2
+        cv.create_line(px(div), px(yb - h * 0.05), px(div), px(yb + yl + 22 + hl + h * 0.05), fill="#1B2358")
+        gruppo("b3", (bx - 24, yb - 24, bx + bw + 24, yb + hp + 24),
+               lambda: self._bottone_benv(bx, yb, bw, hp, "Inizia a registrare", "play", self._benvenuto_salta, True))
+        gruppo("b4", (bx - 6, yb + hp + gp - 6, bx + bw + 6, yb + hp + gp + hs + 6),
+               lambda: self._bottone_benv(bx, yb + hp + gp, bw, hs, "Guarda la demo", "demo", self._benvenuto_demo))
+        gruppo("b5", (bx - 6, yb + hp + 2 * gp + hs - 6, bx + bw + 6, yb + ttot + 6),
+               lambda: self._bottone_benv(bx, yb + hp + 2 * gp + hs, bw, hs, "Leggi la guida", "libro", self._benvenuto_guida))
+
+        lw = min(bw, 220.0)
+        lx = bx + (bw - lw) / 2
+
+        def lingua():
+            cv.create_line(px(bx), px(yb + yl), px(bx + bw), px(yb + yl), fill="#1B2358")
+            self._selettore_lingua(lx, yb + yl + 22, lw, hl)
+        gruppo("b6", (bx - 6, yb + yl - 6, bx + bw + 6, yb + yl + 22 + hl + 6), lingua)
+        self._lm_aperto = False
+        self._lm_flag = False
+        cv.bind("<Button-1>", self._lm_clic_fuori, add="+")
+
+        self.root.bind("<Return>", lambda _e: self._benvenuto_salta())
+        self.root.bind("<Escape>", lambda _e: self._lm_chiudi() if self._lm_aperto else self._benvenuto_salta())
+        self.cfg["benvenuto_visto"] = True  # il benvenuto non deve tornare, qualunque scelta si faccia
+        self.cfg["lingua"] = LINGUA
         salva_config(self.cfg)
+        try:
+            self.root.focus_force()
+        except tk.TclError:
+            pass
+        if self.cfg.get("animazioni", True) and not getattr(self, "_benv_senza_anim", False):
+            self._benv_entra(bande)
+        self._benv_senza_anim = False
+
+    # ------------------------------------------------------------------ lingua
+    def _selettore_lingua(self, x, y, w, h):
+        """Pillola «globo · Italiano ⌄»: un clic apre l'elenco delle lingue."""
+        px = self._px
+        W, H, R = px(w), px(h), px(h / 2)
+        n = self._foto(_capa_rr(W, H, R, (255, 255, 255, 13), (140, 150, 255, 62)))
+        o = self._foto(_capa_rr(W, H, R, (255, 255, 255, 30), (160, 170, 255, 110)))
+        it = self.cv.create_image(px(x), px(y), image=n, anchor="nw")
+        fl = img_bandiera(LINGUA, max(10, px(h * 0.42)))
+        ic = self.cv.create_image(px(x + h * 0.5) + fl.width // 2, px(y + h / 2), anchor="center", image=self._foto(fl))
+        nome = dict(LINGUE)[LINGUA]
+        tx = self.cv.create_text(px(x + h * 0.5) + fl.width + px(12), px(y + h / 2), text=nome, anchor="w",
+                                 font=("Segoe UI", int(max(11, min(15, h * 0.32)))), fill="#E6EAFF")
+        fr = self.cv.create_image(px(x + w - h * 0.5), px(y + h / 2), anchor="center",
+                                  image=self._foto(img_icona_benv("giu", px(h * 0.34), (170, 180, 255))))
+        self._lm_pos = (x, y, w, h)
+
+        def apri(_e):
+            self._lm_flag = True
+            if self._lm_aperto:
+                self._lm_chiudi()
+            else:
+                self._lm_apri()
+        self._mani((it, ic, tx, fr),
+                   entra=lambda _e: (self.cv.itemconfig(it, image=o), self.cv.config(cursor="hand2")),
+                   esce=lambda _e: (self.cv.itemconfig(it, image=n), self.cv.config(cursor="")),
+                   click=apri)
+
+    def _lm_apri(self):
+        """L'elenco delle lingue, sotto la pillola (o sopra, se sotto non c'è posto)."""
+        x, y, w, h = self._lm_pos
+        px, cv = self._px, self.cv
+        rh = h * 1.0
+        tot = rh * len(LINGUE) + 12
+        yy = y + h + 8 if y + h + 8 + tot < self.h - 10 else y - 8 - tot
+        self._lm_aperto = True
+        cv.create_image(px(x), px(yy), anchor="nw", tags=("lmenu",),
+                        image=self._foto(_capa_rr(px(w), px(tot), px(16), (13, 19, 52, 246), (140, 150, 255, 90))))
+        for i, (cod, nome) in enumerate(LINGUE):
+            ry = yy + 6 + i * rh
+            hover = self._foto(_capa_rr(px(w - 12), px(rh), px(rh / 2), (255, 255, 255, 30)))
+            sel = cod == LINGUA
+            vuoto = self._foto(_capa_rr(px(w - 12), px(rh), px(rh / 2), (255, 255, 255, 12 if sel else 0)))
+            fondo = cv.create_image(px(x + 6), px(ry), anchor="nw", image=vuoto, tags=("lmenu",))
+            fl = img_bandiera(cod, max(10, px(h * 0.42)))
+            bd = cv.create_image(px(x + 22) + fl.width // 2, px(ry + rh / 2), anchor="center", tags=("lmenu",), image=self._foto(fl))
+            tx = cv.create_text(px(x + 22) + fl.width + px(12), px(ry + rh / 2), text=nome, anchor="w", tags=("lmenu",),
+                                font=("Segoe UI Semibold" if sel else "Segoe UI", int(max(11, min(15, h * 0.32)))), fill="#E6EAFF")
+            ck = None
+            if sel:
+                ck = cv.create_image(px(x + w - 28), px(ry + rh / 2), anchor="center", tags=("lmenu",),
+                                     image=self._foto(img_icona_benv("spunta", px(h * 0.4), (157, 180, 255))))
+
+            def scegli(_e, c=cod):
+                self._lm_flag = True
+                self._cambia_lingua(c)
+            self._mani((fondo, bd, tx) + ((ck,) if ck else ()),
+                       entra=lambda _e, f=fondo, hv=hover: (cv.itemconfig(f, image=hv), cv.config(cursor="hand2")),
+                       esce=lambda _e, f=fondo, v=vuoto: (cv.itemconfig(f, image=v), cv.config(cursor="")),
+                       click=scegli)
+
+    def _lm_chiudi(self):
+        self._lm_aperto = False
+        try:
+            self.cv.delete("lmenu")
+        except tk.TclError:
+            pass
+
+    def _lm_clic_fuori(self, _e=None):
+        if self._lm_flag:         # il clic era su un elemento del selettore: ci pensa lui
+            self._lm_flag = False
+            return
+        if getattr(self, "_lm_aperto", False):
+            self._lm_chiudi()
+
+    def _cambia_lingua(self, codice):
+        """Cambia lingua subito, senza chiudere niente: si ridisegna la schermata che si sta guardando."""
+        if codice == LINGUA:
+            self._lm_chiudi()
+            return
+        imposta_lingua(codice)
+        self.cfg["lingua"] = LINGUA
+        salva_config(self.cfg)
+        if self.scena == "benvenuto":
+            self._benv_senza_anim = True
+            self._scena_benvenuto()
+        elif self.scena == "impostazioni":
+            self._scena_impostazioni()
+        else:
+            self._ridisegna()
+
+    def _imposta_lingua(self, nome):
+        for cod, n in LINGUE:
+            if n == nome:
+                self._cambia_lingua(cod)
+                return
+
+    def _benv_entra(self, bande):
+        """Entrata: ogni blocco si dissolve e sale, uno dopo l'altro (0,5 secondi a blocco)."""
+        cv, tok = self.cv, self._anim_tok
+        try:
+            W, H = self._px(self.w), self._px(self.h)
+            fondo = self.base.convert("RGBA")
+            dy = self._px(26)
+            ovs = []
+            for i, (tag, (x0, y0, x1, y1)) in enumerate(bande):
+                box = (max(0, self._px(x0)), max(0, self._px(y0)), min(W, self._px(x1)), min(H, self._px(y1) + dy))
+                it = cv.create_image(box[0], box[1], anchor="nw", tags=("anim",))
+                cv.move(tag, 0, dy)
+                ovs.append({"tag": tag, "crop": fondo.crop(box), "it": it, "off": dy, "ritardo": 0.12 * i})
+        except Exception:
+            _log.exception("Animazione del benvenuto non avviata")
+            return
+        t0 = time.time()
+        refs = []
+
+        def passo():
+            if tok != self._anim_tok or self.scena != "benvenuto":
+                return
+            t = time.time() - t0
+            fine = True
+            del refs[:]
+            for o in ovs:
+                e = min(1.0, max(0.0, (t - o["ritardo"]) / 0.5))
+                e = 1 - (1 - e) ** 3
+                if e < 1.0:
+                    fine = False
+                im = o["crop"].copy()
+                im.putalpha(int(255 * (1 - e)))
+                foto = self._ImageTk.PhotoImage(im)
+                refs.append(foto)
+                cv.itemconfigure(o["it"], image=foto)
+                nuovo = int(dy * (1 - e))
+                cv.move(o["tag"], 0, nuovo - o["off"])
+                o["off"] = nuovo
+            if fine:
+                cv.delete("anim")
+            else:
+                self.root.after(14, passo)
+        passo()
+
+    def _benv_esci(self, azione=None):
+        """Uscita: tutto si dissolve (0,3 secondi), poi la finestra torna normale e si apre la Home."""
+        if getattr(self, "_benv_uscendo", False) or self.scena != "benvenuto":
+            return
+        self._benv_uscendo = True
+        self._anim_tok += 1   # ferma l'entrata, se è ancora in corso
+
+        def finisci():
+            self._benv_uscendo = False
+            self.root.attributes("-topmost", False)
+            self._scena_avvio(pos="centro")
+            if azione:
+                self.root.after(300, azione)   # la demo o la guida si aprono davanti alla Home, non sotto al benvenuto
+
+        if not self.cfg.get("animazioni", True):
+            finisci()
+            return
+        try:
+            cv = self.cv
+            W, H = self._px(self.w), self._px(self.h)
+            fondo = self.base.convert("RGBA")
+            it = cv.create_image(0, 0, anchor="nw", tags=("anim",))
+        except Exception:
+            _log.exception("Animazione di uscita del benvenuto non avviata")
+            finisci()
+            return
+        t0 = time.time()
+        refs = []
+
+        def passo():
+            t = min(1.0, (time.time() - t0) / 0.30)
+            fondo.putalpha(int(255 * t * t * (3 - 2 * t)))
+            foto = self._ImageTk.PhotoImage(fondo)
+            del refs[:]
+            refs.append(foto)
+            cv.itemconfigure(it, image=foto)
+            if t < 1.0:
+                self.root.after(14, passo)
+            else:
+                finisci()
+        passo()
 
     def _benvenuto_demo(self):
-        ok = apri_demo()
-        self._scena_avvio()
-        if not ok:
-            self._msg("Non riesco ad aprire la demo nel browser.", False)
+        self._benv_esci(self._demo)
+
+    def _benvenuto_guida(self):
+        self._benv_esci(self._guida)
+
+    def _benvenuto_salta(self):
+        self._benv_esci()
 
     def _demo(self, _e=None, ancora: str = ""):
         if self.rec is not None or self.scena == "rec":
@@ -4300,7 +5292,7 @@ class App:
         avviso = ("Se lo spegni, le lettere che digiti non vengono salvate: nei passi e in «Cerca» "
                   "ci saranno solo pallini (•••) e dopo non si potranno più recuperare.")
         righe_av = self._righe_testo(avviso, X1 - X0) if conf else 0
-        altezze = (80, 62, 62, 42 + 15 * righe_av + 58 if conf else 62, 62, 86, 62, 62, 62, 70)
+        altezze = (80, 62, 62, 42 + 15 * righe_av + 58 if conf else 62, 62, 86, 62, 62, 62, 62, 70, 70, 70, 70, 62)
         tot = 96 + sum(altezze) + 36
         vis = self._h_vis()  # altezza fissa; su schermi bassi lascia posto a barra del titolo e Start
         self._scena("impostazioni", W_, vis)
@@ -4379,10 +5371,411 @@ class App:
         self._testo(X0, riga_y(8), "Demo interattiva", FONT, anchor="w")
         self._bottone(X1 - 130, riga_y(8) - 17, 130, 34, "Apri   ›", self._demo, font=FONT)
 
+        # aggiornamenti: solo un avviso, niente viene scaricato o sostituito da solo
+        self._testo(X0, riga_y(9), "Avvisami delle nuove versioni", FONT, anchor="w")
+        self._pillole(X1 - 136, riga_y(9) - 16, ["Sì", "No"], "Sì" if self.cfg.get("aggiornamenti", True) else "No",
+                      self._imposta_agg, w=64, h=32, gap=8)
+        self._testo(X0, ys[10] + 14, "Anche con una finestrella", FONT)
+        self._testo(X0, ys[10] + 36, "Appena c'è una versione nuova si apre a schermo, oltre che in «Notifiche».", FONT_S, c["mut"],
+                    width=X1 - X0 - 150)
+        self._pillole(X1 - 136, riga_y(10) - 16, ["Sì", "No"], "Sì" if self.cfg.get("agg_popup", True) else "No",
+                      self._imposta_agg_popup, w=64, h=32, gap=8)
+        self._testo(X0, ys[11] + 14, "Avvisami dei possibili errori", FONT)
+        self._testo(X0, ys[11] + 36, "In «Notifiche», come invito a segnalarli. Nei log restano sempre.", FONT_S, c["mut"],
+                    width=X1 - X0 - 150)
+        self._pillole(X1 - 136, riga_y(11) - 16, ["Sì", "No"], "Sì" if self.cfg.get("notifiche_errori", True) else "No",
+                      self._imposta_not_err, w=64, h=32, gap=8)
+        self._testo(X0, ys[12] + 14, f"Versione {VERSION}", FONT)
+        stato = self._agg_stato or "Un controllo al giorno su GitHub, solo versioni stabili."
+        self._testo(X0, ys[12] + 36, stato, FONT_S, c["ok"] if self._agg else c["mut"], width=X1 - X0 - 150)
+        if self._agg:
+            self._bottone(X1 - 130, riga_y(12) - 17, 130, 34, "Scarica", self._agg_scarica, primario=True, font=FONT)
+        else:
+            self._bottone(X1 - 130, riga_y(12) - 17, 130, 34, "Controlla ora", lambda: self._agg_controlla(True), font=FONT)
+
         # se la finestra si perde (troppo grande, fuori dallo schermo, menu chiuso) basta questo
-        self._testo(X0, ys[9] + 16, "Finestra", FONT)
-        self._testo(X0, ys[9] + 38, "Dimensione, posizione e menu come all'inizio.", FONT_S, c["mut"], width=X1 - X0 - 150)
-        self._bottone(X1 - 130, riga_y(9) - 17, 130, 34, "Reimposta", self._reimposta_finestra, font=FONT)
+        self._testo(X0, ys[13] + 16, "Finestra", FONT)
+        self._testo(X0, ys[13] + 38, "Dimensione, posizione e menu come all'inizio.", FONT_S, c["mut"], width=X1 - X0 - 150)
+        self._bottone(X1 - 130, riga_y(13) - 17, 130, 34, "Reimposta", self._reimposta_finestra, font=FONT)
+        self._testo(X0, riga_y(14), "Lingua", FONT, anchor="w")
+        self._pillole(X1 - 200, riga_y(14) - 16, [n for _c, n in LINGUE], dict(LINGUE)[LINGUA], self._imposta_lingua,
+                      w=96, h=32, gap=8)
+        self.root.bind("<Escape>", lambda _e: self._scena_avvio())
+        self._scorri_scena(tot, vis, self._imp_y if era_qui else 0)
+
+    # ------------------------------------------------------------------ aggiornamenti (solo avviso)
+    def _agg_avvio(self):
+        """Controllo automatico: al massimo uno ogni AGG_OGNI_ORE ore e solo se l'impostazione è accesa."""
+        if self.in_chiusura or not self.cfg.get("aggiornamenti", True):
+            return
+        if time.time() - float(self.cfg.get("agg_ultimo", 0) or 0) < AGG_OGNI_ORE * 3600:
+            return
+        self._agg_controlla(False)
+
+    def _agg_controlla(self, manuale):
+        if self._agg_ris == "in corso":
+            return
+        self._agg_manuale = manuale
+        self._agg_ris = "in corso"
+        self._agg_stato = "Controllo in corso…"
+        if manuale and self.scena == "impostazioni":
+            self._scena_impostazioni()
+
+        def lavoro():
+            try:
+                self._agg_ris = ("ok", cerca_aggiornamento())
+            except Exception as e:  # nessuna rete, GitHub irraggiungibile, repository privato…
+                _log.info("controllo aggiornamenti non riuscito: %s", e)
+                self._agg_ris = ("errore", None)
+        threading.Thread(target=lavoro, daemon=True).start()
+        self.root.after(400, self._agg_attendi)
+
+    def _agg_attendi(self):
+        if self.in_chiusura:
+            return
+        ris = self._agg_ris
+        if ris == "in corso":
+            self.root.after(400, self._agg_attendi)
+            return
+        self._agg_ris = None
+        stato, rel = ris
+        if stato == "ok":
+            self.cfg["agg_ultimo"] = time.time()   # solo se ha risposto: se manca internet si riprova al prossimo avvio
+            salva_config(self.cfg)
+            self._agg = rel
+            self._agg_stato = (f"Nuova versione {rel['versione']} disponibile." if rel
+                               else f"Sei aggiornato (versione {VERSION}).")
+            if not rel:
+                self._not_togli_tipo("agg")
+            else:
+                saltata = self.cfg.get("agg_ignorata") == rel["versione"] and not self._agg_manuale
+                if saltata or not self.cfg.get("aggiornamenti", True):
+                    self._agg = None   # hai scelto «Salta questa versione»: non la riproporre da sola
+                else:
+                    nuova = not any(n["id"] == "agg-" + rel["versione"] for n in self._notifiche)
+                    self._not_aggiungi({"id": "agg-" + rel["versione"], "tipo": "agg",
+                                        "dati": {"versione": rel["versione"], "url": rel["url"]}})
+                    if nuova and not self._agg_manuale and self.cfg.get("agg_popup", True):
+                        self._agg_pop_pendente = True   # controllo automatico: oltre alla notifica, la finestrella
+        else:
+            self._agg_stato = "Non riesco a controllare (manca internet?)."
+        if self.scena == "impostazioni":
+            self._scena_impostazioni()
+        elif self.scena == "avvio" and self._agg_pop_pendente:
+            self._agg_popup()   # se sei altrove (registrazione, impostazioni…) comparirà quando torni alla Home
+
+    def _agg_scarica(self):
+        if self._agg:
+            webbrowser.open(self._agg["url"])
+
+    def _agg_popup(self):
+        """Finestrella sopra la Home: c'è una versione stabile più nuova. Sfondo che si scurisce e scheda che sale."""
+        if not self._agg or self.scena != "avvio" or self._pop_att or self.rec is not None:
+            return
+        self._pop_att = True
+        self._agg_pop_pendente = False
+        self._pop_tok += 1
+        tok = self._pop_tok
+        c, cv = self.c, self.cv
+        Wc, Hc = self._px(self.w), self._px(self.h)
+        self._pop_fin = [i for i in cv.find_all() if cv.type(i) == "window"]   # la casella del nome starebbe sopra
+        for i in self._pop_fin:
+            cv.itemconfigure(i, state="hidden")
+        dim = cv.create_image(0, 0, anchor="nw", tags=("popup",))
+        for ev in ("<Button-1>", "<Double-Button-1>"):
+            cv.tag_bind(dim, ev, lambda _e: "break")   # niente clic sulla schermata sotto
+
+        v = self._agg["versione"]
+        testo = ("È uscita una versione stabile. Scaricala e metti il nuovo file al posto di quello che usi ora: "
+                 "le tue registrazioni non si toccano.")
+        cw = 340
+        righe = self._righe_testo(testo, cw - 48, FONT)
+        h_c = 24 + 40 + 16 + 18 * righe + 16 + 48 + 8 + 36 + 18 + 18 + 20
+        x0 = (self.w - cw) / 2
+        y0 = max(20, (self.h - h_c) / 2)
+        n0 = cv.find_all()[-1]
+        ombra = self._foto(_capa_rr(self._px(cw), self._px(h_c), self._px(18),
+                                    _mix(_rgb(c["grad"][0]), _rgb(c["fg"]), .10) + (255,), c["card_bordo"]))
+        cv.create_image(self._px(x0), self._px(y0), image=ombra, anchor="nw")
+        logo = self._foto(icona_pil(self._px(40)))
+        cv.create_image(self._px(x0 + 24), self._px(y0 + 24), image=logo, anchor="nw")
+        self._testo(x0 + 24 + 52, y0 + 34, "Nuova versione disponibile", FONT_B, anchor="w")
+        self._testo(x0 + 24 + 52, y0 + 56, f"{v}  ·  tu hai la {VERSION}", FONT_S, c["mut"], anchor="w")
+        y = y0 + 24 + 40 + 16
+        self._testo(x0 + 24, y, testo, FONT, c["fg"], width=cw - 48)
+        y += 18 * righe + 16
+        self._bottone(x0 + 24, y, cw - 48, 48, "Scarica", self._agg_pop_scarica, primario=True)
+        self._bottone(x0 + 24, y + 56, cw - 48, 36, "Ricordamelo dopo", self._agg_pop_dopo, font=FONT)
+        self._link(x0 + 24, y + 92 + 18, "Salta questa versione", self._agg_pop_salta)
+        self._link(x0 + cw - 24, y + 92 + 18, "Disattiva gli avvisi", self._agg_pop_disattiva, anchor="ne")
+        for i in cv.find_all():
+            if i > n0:
+                cv.addtag_withtag("popup", i)
+                cv.addtag_withtag("popc", i)
+        self.root.bind("<Return>", lambda _e: self._agg_pop_scarica())
+        self.root.bind("<Escape>", lambda _e: self._agg_pop_dopo())
+
+        # entrata: lo sfondo si scurisce e la scheda sale di qualche pixel (0,22 secondi)
+        dy = self._px(22)
+        cv.move("popc", 0, dy)
+        self._pop_refs = []
+        t0 = time.time()
+        stato = {"off": dy}
+
+        def passo():
+            if tok != self._pop_tok or not self._pop_att:
+                return
+            t = min(1.0, (time.time() - t0) / 0.22)
+            e = 1 - (1 - t) ** 3
+            foto = self._ImageTk.PhotoImage(Image.new("RGBA", (Wc, Hc), (4, 7, 18, int(150 * e))))
+            self._pop_refs = [foto]
+            cv.itemconfigure(dim, image=foto)
+            nuovo = int(dy * (1 - e))
+            cv.move("popc", 0, nuovo - stato["off"])
+            stato["off"] = nuovo
+            if t < 1.0:
+                self.root.after(14, passo)
+        passo()
+
+    def _agg_pop_chiudi(self):
+        self._pop_tok += 1
+        self._pop_att = False
+        self._agg_pop_pendente = False
+        try:
+            self.cv.delete("popup")
+            for i in getattr(self, "_pop_fin", []):
+                self.cv.itemconfigure(i, state="normal")
+        except tk.TclError:
+            pass
+        self._pop_refs = []
+        self.root.bind("<Return>", lambda _e: self._avvia())
+        self.root.unbind("<Escape>")
+
+    def _agg_pop_scarica(self):
+        self._agg_pop_chiudi()
+        self._agg_scarica()
+
+    def _agg_pop_dopo(self):
+        self._agg_pop_chiudi()      # se ne riparla al prossimo controllo (il giorno dopo) o da Impostazioni
+
+    def _agg_pop_salta(self):
+        if self._agg:
+            self._not_rimuovi("agg-" + self._agg["versione"])   # segna la versione come saltata e toglie la notifica
+        self._agg = None
+        self._agg_pop_chiudi()
+
+    def _agg_pop_disattiva(self):
+        self.cfg["aggiornamenti"] = False
+        salva_config(self.cfg)
+        self._agg = None
+        self._not_togli_tipo("agg")
+        self._agg_pop_chiudi()
+        self._msg("Avvisi spenti. Li riaccendi in Impostazioni.", True)
+
+    def _imposta_agg(self, nome):
+        self.cfg["aggiornamenti"] = nome == "Sì"
+        if nome != "Sì":
+            self._agg = None
+            self._not_togli_tipo("agg")
+        salva_config(self.cfg)
+        self._scena_impostazioni()
+
+    def _imposta_agg_popup(self, nome):
+        self.cfg["agg_popup"] = nome == "Sì"
+        salva_config(self.cfg)
+        self._scena_impostazioni()
+
+    def _imposta_not_err(self, nome):
+        self.cfg["notifiche_errori"] = nome == "Sì"
+        salva_config(self.cfg)
+        self._scena_impostazioni()
+
+    # ------------------------------------------------------------------ notifiche
+    def _not_salva(self):
+        notifiche_salva(self._notifiche)
+
+    def _not_aggiungi(self, n, salva=True):
+        """Aggiunge una notifica; se c'è già una con lo stesso id la porta in cima (e conta le ripetizioni)."""
+        n.setdefault("quando", time.time())
+        n["quando"] = time.time()
+        vecchia = next((x for x in self._notifiche if x["id"] == n["id"]), None)
+        n["n"] = 1
+        if vecchia:
+            self._notifiche.remove(vecchia)
+            n["n"] = int(vecchia.get("n", 1)) + (1 if n["tipo"] == "errore" else 0)
+        self._notifiche.insert(0, n)
+        del self._notifiche[NOTIFICHE_MAX:]
+        if salva:
+            self._not_salva()
+            self._not_aggiorna()
+
+    def _not_aggiorna(self):
+        if self.scena == "notifiche":
+            self._scena_notifiche()
+        else:
+            self._badge()
+
+    def _not_pulisci_agg(self):
+        """Toglie gli avvisi di versioni che hai già (o più vecchie di quella in uso)."""
+        mia = versione_tupla(VERSION) or (0,)
+        prima = len(self._notifiche)
+        self._notifiche = [n for n in self._notifiche
+                           if not (n["tipo"] == "agg" and (versione_tupla((n.get("dati") or {}).get("versione")) or (0,)) <= mia)]
+        if len(self._notifiche) != prima:
+            self._not_salva()
+
+    def _not_togli_tipo(self, tipo):
+        prima = len(self._notifiche)
+        self._notifiche = [n for n in self._notifiche if n["tipo"] != tipo]
+        if len(self._notifiche) != prima:
+            self._not_salva()
+            self._not_aggiorna()
+
+    def _not_rimuovi(self, id_):
+        """La X di una notifica. Per una versione nuova vuol dire «saltala»; nei log non si cancella niente."""
+        n = next((x for x in self._notifiche if x["id"] == id_), None)
+        if not n:
+            return
+        if n["tipo"] == "agg":
+            self.cfg["agg_ignorata"] = (n.get("dati") or {}).get("versione", "")
+            salva_config(self.cfg)
+            if self._agg and self._agg.get("versione") == self.cfg["agg_ignorata"]:
+                self._agg = None
+        self._notifiche = [x for x in self._notifiche if x["id"] != id_]
+        self._not_salva()
+        self._not_aggiorna()
+
+    def _not_tutte(self):
+        for n in list(self._notifiche):
+            if n["tipo"] == "agg":
+                self.cfg["agg_ignorata"] = (n.get("dati") or {}).get("versione", "")
+        salva_config(self.cfg)
+        self._agg = None
+        self._notifiche = []
+        self._not_salva()
+        self._not_aggiorna()
+
+    def _not_poll(self):
+        """Ogni tanto porta nelle notifiche gli errori finiti nel log (da qualunque parte del programma)."""
+        if self.in_chiusura:
+            return
+        try:
+            nuove = False
+            while True:
+                try:
+                    titolo, dett = _coda_errori.get_nowait()
+                except queue.Empty:
+                    break
+                if not self.cfg.get("notifiche_errori", True):
+                    continue
+                chiave = hashlib.sha1(f"{titolo}|{dett}".encode("utf-8", "replace")).hexdigest()[:12]
+                self._not_aggiungi({"id": "err-" + chiave, "tipo": "errore", "dati": {"titolo": titolo, "dettaglio": dett}},
+                                   salva=False)
+                nuove = True
+            if nuove:
+                self._not_salva()
+                self._not_aggiorna()
+        except Exception:
+            pass   # mai un errore dentro il controllo degli errori: farebbe girare la notifica all'infinito
+        finally:
+            self.root.after(1500, self._not_poll)
+
+    def _not_testi(self, n):
+        d = n.get("dati") or {}
+        if n["tipo"] == "agg":
+            return (f"Nuova versione {d.get('versione', '')} disponibile",
+                    f"Hai la {VERSION}. È una versione stabile: scarica il nuovo file e mettilo al posto di quello che usi ora. "
+                    "Le tue registrazioni non si toccano.")
+        if n["tipo"] == "errore":
+            return ("Trovato un possibile errore", "Se succede ancora, premi Segnala.")
+        return (str(n.get("titolo", "Notifica")), str(n.get("testo", "")))
+
+    def _not_azioni(self, n):
+        if n["tipo"] == "agg":
+            url = (n.get("dati") or {}).get("url", "")
+            return [("Scarica", lambda u=url: webbrowser.open(u) if u.startswith("https://github.com/") else None, True)]
+        if n["tipo"] == "errore":
+            return [("Segnala", self._segnala, False)]
+        return []
+
+    @staticmethod
+    def _quando(ts, ripetuta=1):
+        try:
+            t = datetime.datetime.fromtimestamp(float(ts))
+        except Exception:
+            return ""
+        oggi = datetime.date.today()
+        if t.date() == oggi:
+            g = "oggi"
+        elif t.date() == oggi - datetime.timedelta(days=1):
+            g = "ieri"
+        else:
+            g = t.strftime("%d/%m")
+        return f"{g} {t:%H:%M}" + (f"  ·  successo {ripetuta} volte" if ripetuta > 1 else "")
+
+    def _bottone_x(self, x, y, d, cmd):
+        """Tondino con la X (disegnata, non un carattere: così si vede su qualunque computer)."""
+        c, px = self.c, self._px
+        D_ = px(d)
+        n = self._foto(_capa_rr(D_, D_, D_ // 2, c["vetro"], c["vetro_bordo"]))
+        o = self._foto(_capa_rr(D_, D_, D_ // 2, c["vetro_hover"], c["vetro_bordo"]))
+        ic = self._foto(icona_nav("x", px(d * 0.55), _rgb(c["fg"])))
+        it = self.cv.create_image(px(x), px(y), image=n, anchor="nw")
+        cx = self.cv.create_image(px(x + d / 2), px(y + d / 2), image=ic, anchor="center")
+        self._mani((it, cx), entra=lambda _e: (self.cv.itemconfig(it, image=o), self.cv.config(cursor="hand2")),
+                   esce=lambda _e: (self.cv.itemconfig(it, image=n), self.cv.config(cursor="")),
+                   click=lambda _e: cmd())
+
+    def _scena_notifiche(self, msg=None, ok=True):
+        c = self.c
+        era_qui = self.scena == "notifiche"
+        AX, AW, eh = LARG_LATERALE + 36, CW + EXTRA_W, getattr(self, "extra_h", 0)
+        carte, y = [], 108
+        for n in self._notifiche:
+            titolo, testo = self._not_testi(n)
+            righe = self._righe_testo(testo, AW - 36 - 60, FONT_S) if testo else 0
+            azioni = self._not_azioni(n)
+            h = 14 + 22 + (4 + 15 * righe if righe else 0) + 24 + (44 if azioni else 0) + 6
+            carte.append((n, titolo, testo, azioni, y, h))
+            y += h + 12
+        vuota = not carte
+        tot = max(480, (y if carte else 220) + 76)
+        vis = self._h_vis()
+        self._scena("notifiche", LARG_PAG, vis)
+        self.root.title(f"Notifiche · {APP}")
+        self._pannello_laterale()
+        for _n, _t, _x, _a, y0, h in carte:
+            self._rr(AX, y0, AX + AW, y0 + h, 14, c["card"], c["card_bordo"])
+        if vuota:
+            self._rr(AX, 108, AX + AW, 196, 14, c["card"], c["card_bordo"])
+        self._sfondo_pronto()
+        self._navigazione("notifiche")
+        self._aiuto(AX + AW - 9, 31, "notifiche")
+        self._testo(AX, 46, "Notifiche", FONT_T)
+        self.t_msg = self._testo(AX, 78, "Novità e possibili problemi. Tutto resta anche nei log.", FONT_S, c["mut"], width=AW - 120)
+        if carte:
+            self._link(AX + AW, 78, "Cancella tutte", self._not_tutte, anchor="ne")
+        if vuota:
+            self._testo(AX + AW / 2, 152, "Nessuna notifica.", FONT, c["mut"], anchor="center")
+        for n, titolo, testo, azioni, y0, h in carte:
+            colore = c["ok"] if n["tipo"] == "agg" else c["err"]
+            D_ = self._px(10)
+            self.cv.create_image(self._px(AX + 20), self._px(y0 + 25), anchor="center",
+                                 image=self._foto(_capa_rr(D_, D_, D_ // 2, _rgb(colore) + (255,))))
+            self._testo(AX + 36, y0 + 14, titolo, FONT_B)
+            yy = y0 + 14 + 22
+            if testo:
+                self._testo(AX + 36, yy + 4, testo, FONT_S, c["mut"], width=AW - 36 - 60)
+                yy += 4 + 15 * self._righe_testo(testo, AW - 36 - 60, FONT_S)
+            self._testo(AX + 36, yy + 4, self._quando(n.get("quando"), int(n.get("n", 1))), FONT_S, c["mut"])
+            yy += 24
+            bx = AX + 36
+            for etichetta, cmd, primario in azioni:
+                self._bottone(bx, yy + 4, 130, 34, etichetta, cmd, primario=primario, font=FONT)
+                bx += 138
+            self._bottone_x(AX + AW - 42, y0 + 10, 30, lambda i=n["id"]: self._not_rimuovi(i))
+        if msg:
+            self._msg(msg, ok)
         self.root.bind("<Escape>", lambda _e: self._scena_avvio())
         self._scorri_scena(tot, vis, self._imp_y if era_qui else 0)
 
@@ -4727,7 +6120,7 @@ class App:
 
     def _scegli_root(self):
         iniziale = self.cfg.get("cartella_radice") or str(Path.home())
-        d = filedialog.askdirectory(title="Scegli la cartella dei progetti", parent=self.root,
+        d = filedialog.askdirectory(title=tr("Scegli la cartella dei progetti"), parent=self.root,
                                     mustexist=False, initialdir=iniziale if Path(iniziale).exists() else str(Path.home()))
         if d:
             self.cfg["cartella_radice"] = str(Path(d))
@@ -4745,12 +6138,15 @@ class App:
                 pass
 
     # ---- sezioni: le schede (cartelle vere su disco) ----
-    def _scena_sezioni(self, msg=None, ok=True):
+    def _scena_sezioni(self, msg=None, ok=True, sposta=None):
+        """Le cartelle delle sezioni. Con sposta=<registrazione> è la stessa schermata, ma in «modalità sposta»:
+        un riquadro in alto lo dice, e un clic su una sezione ci mette dentro la registrazione."""
         c = self.c
+        self._sposta_att = sposta
         radice = self._radice()
         schede = [(d.name, d.name, conta_progetti(d), colore_sezione(d)) for d in elenca_sezioni(radice)]
         sciolti = conta_progetti(radice)
-        if sciolti:  # i progetti che stanno fuori da ogni sezione (anche quelli di prima) non si perdono
+        if sciolti or sposta is not None:  # i progetti che stanno fuori da ogni sezione (anche quelli di prima) non si perdono
             schede.insert(0, ("", "Senza sezione", sciolti, "#94a3b8"))
         n_schede = len(schede) + 1  # l'ultima è «Nuova sezione»
         AX, AW, eh = LARG_LATERALE + 36, CW + EXTRA_W, getattr(self, "extra_h", 0)   # tutta l'area utile, non solo i 500 centrali
@@ -4762,20 +6158,29 @@ class App:
         tot = max(480, y_fine + 76)
         vis = self._h_vis()
         self._scena("sezioni", LARG_PAG, vis)
-        self.root.title(f"Sezioni · {APP}")
+        self.root.title(f"{'Sposta in…' if sposta is not None else 'Sezioni'} · {APP}")
         self._pannello_laterale()
+        if sposta is not None:   # riquadro colorato: si vede subito che qui si sta SPOSTANDO
+            self._rr(AX, 14, AX + AW, 92, 16, _rgb(c["acc1"]) + (52,), _rgb(c["acc2"]) + (230,))
         self._sfondo_pronto()
         self._navigazione("sezioni")
 
-        self._testo(AX, 26, "Sezioni", FONT_T)
-        self._aiuto(AX + AW - 9, 36, "sezioni")
-        self._testo(AX, 58, "Raggruppa le registrazioni, per esempio una materia o un progetto.", FONT_S, c["mut"])
-        self._testo(AX, 84, "Scegli una sezione per aprire le sue registrazioni.", FONT_S, c["mut"])
+        if sposta is not None:
+            self._testo(AX + 20, 26, "Sposta in…", FONT_T)
+            self._testo(AX + 20, 62, self._ellissi(f"Dove metto «{sposta.name}»?", AW - 190), FONT_S, c["fg"])
+            self._link(AX + AW - 18, 40, "‹  Annulla", lambda: self._scena_sezione(self.sez_att), anchor="e", font=FONT)
+        else:
+            self._testo(AX, 26, "Sezioni", FONT_T)
+            self._aiuto(AX + AW - 9, 36, "sezioni")
+            self._testo(AX, 58, "Raggruppa le registrazioni, per esempio una materia o un progetto.", FONT_S, c["mut"])
+            self._testo(AX, 84, "Scegli una sezione per aprire le sue registrazioni.", FONT_S, c["mut"])
 
         W_, H_ = self._px(cw), self._px(ch)
         n_img = self._foto(_capa_rr(W_, H_, self._px(16), c["card"], c["card_bordo"]))
         h_img = self._foto(_capa_rr(W_, H_, self._px(16), c["vetro_hover"], _rgb(c["acc2"]) + (255,)))
         v_n = self._foto(_capa_rr(W_, H_, self._px(16), None, c["vetro_bordo"]))
+        if sposta is not None:   # in modalità sposta ogni cartella ha il bordo colorato
+            n_img = self._foto(_capa_rr(W_, H_, self._px(16), c["card"], _rgb(c["acc2"]) + (150,)))
         for i in range(n_schede):
             x = AX + (i % colonne) * (cw + gap)
             y = y0 + (i // colonne) * (ch + gap)
@@ -4784,7 +6189,11 @@ class App:
             if nuova:
                 cosa = [self._testo(x + cw / 2, y + 40, "+", ("Segoe UI Light", 26), c["mut"], anchor="center"),
                         self._testo(x + cw / 2, y + 74, "Nuova sezione", FONT, c["mut"], anchor="center")]
-                cmd = lambda _e: self._scena_nome_sezione(self._scena_sezioni, self._dopo_nuova_da_sezioni)
+                if sposta is not None:
+                    cmd = lambda _e: self._scena_nome_sezione(lambda: self._scena_sezioni(sposta=sposta),
+                                                              lambda d: self._sposta_in(sposta, d.name))
+                else:
+                    cmd = lambda _e: self._scena_nome_sezione(self._scena_sezioni, self._dopo_nuova_da_sezioni)
             else:
                 chiave, titolo, quanti, colore = schede[i]
                 icona = self._foto(icona_cartella_piena(self._px(44), self._px(36), _rgb(colore)))
@@ -4792,7 +6201,10 @@ class App:
                         self._testo(x + 16, y + 62, self._ellissi(titolo, cw - 32, FONT_B), FONT_B),
                         self._testo(x + 16, y + 82, "Vuota" if not quanti else
                                     ("1 registrazione" if quanti == 1 else f"{quanti} registrazioni"), FONT_S, c["mut"])]
-                cmd = lambda _e, k=chiave: self._scena_sezione(k)
+                if sposta is not None:
+                    cmd = lambda _e, k=chiave: self._sposta_in(sposta, k)
+                else:
+                    cmd = lambda _e, k=chiave: self._scena_sezione(k)
             fondo = v_n if nuova else n_img
             self._mani((it, *cosa),
                        entra=lambda _e, it=it, nuova=nuova: (self.cv.itemconfig(it, image=h_img),
@@ -4802,10 +6214,12 @@ class App:
                        click=cmd)
 
         self.t_msg = self._testo(AX, y_fine + 6, "", FONT_S, c["ok"], width=AW)
-        self._link(AX, y_fine + 34, "Apri una registrazione da un'altra cartella…", self._altra_cartella)
+        if sposta is None:
+            self._link(AX, y_fine + 34, "Apri una registrazione da un'altra cartella…", self._altra_cartella)
         if msg:
             self._msg(msg, ok)
-        self.root.bind("<Escape>", lambda _e: self._scena_avvio())
+        self.root.bind("<Escape>", (lambda _e: self._scena_sezione(self.sez_att)) if sposta is not None
+                       else (lambda _e: self._scena_avvio()))
         self._scorri_scena(tot, vis)
 
     def _dopo_nuova_da_sezioni(self, d: Path):
@@ -4977,7 +6391,7 @@ class App:
         if not sel:
             self._msg("Scegli una registrazione dalla lista.", ok=False)
             return
-        self._scena_scegli_sezione("sposta", self._progetti[int(sel[0])])
+        self._scena_sezioni(sposta=self._progetti[int(sel[0])])
 
     def _sposta_in(self, d: Path, sezione: str):
         """Sposta la registrazione nella sezione e torna all'elenco da cui eri partito."""
@@ -4994,7 +6408,7 @@ class App:
         """Copia nella sezione una registrazione che sta altrove (un'altra cartella, una chiavetta…)."""
         if self.scena != "progetti":
             return
-        d = filedialog.askdirectory(title="Scegli la cartella della registrazione da importare", parent=self.root,
+        d = filedialog.askdirectory(title=tr("Scegli la cartella della registrazione da importare"), parent=self.root,
                                     mustexist=True, initialdir=str(Path.home()))
         if not d:
             return
@@ -5138,7 +6552,7 @@ class App:
         self._nome_dopo(d)
 
     def _altra_cartella(self):
-        d = filedialog.askdirectory(title="Scegli la cartella del progetto", parent=self.root,
+        d = filedialog.askdirectory(title=tr("Scegli la cartella del progetto"), parent=self.root,
                                     mustexist=True, initialdir=self.cfg.get("cartella_radice") or str(Path.home()))
         if not d:
             return
@@ -5186,9 +6600,9 @@ class App:
         d = self._progetti[int(sel[0])]
         # dove salvarlo lo scegli tu; dentro ci va solo il progetto selezionato
         dest = filedialog.asksaveasfilename(
-            parent=self.root, title=f"Salva «{d.name}» come file unico",
+            parent=self.root, title=tr(f"Salva «{d.name}» come file unico"),
             initialdir=str(d.parent), initialfile=f"{d.name}_unico.html",
-            defaultextension=".html", filetypes=[("Pagina HTML", "*.html")])
+            defaultextension=".html", filetypes=[(tr("Pagina HTML"), "*.html")])
         if not dest:
             return
         try:
@@ -5675,8 +7089,8 @@ class App:
             subprocess.Popen(f'explorer /select,"{percorso}"')
         except Exception:
             pass
-        oggetto = urllib.parse.quote(f"Segnalazione {APP} {VERSION}")
-        corpo = urllib.parse.quote("Cosa stavo facendo e cosa è andato storto:\n\n(allega il file di report)")
+        oggetto = urllib.parse.quote(tr(f"Segnalazione {APP} {VERSION}"))
+        corpo = urllib.parse.quote(tr("Cosa stavo facendo e cosa è andato storto:\n\n(allega il file di report)"))
         try:
             webbrowser.open(f"mailto:{EMAIL}?subject={oggetto}&body={corpo}")
         except Exception:

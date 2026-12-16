@@ -11,7 +11,7 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 - Si apre da **Impostazioni → Demo interattiva → Apri**, dal pulsante ▶ in alto nella Guida e dai pulsanti «Guarda la demo» di ogni sezione della Guida.
 - Alla **prima volta** che si apre il programma compare «Sembra la tua prima volta qui» con **Guarda la demo** o **Salta**. Non torna più.
 
-## Novità della versione 2.9.2
+## Novità della versione 2.10
 - **Avvia registrazione avanzata** (prima «VM»): se in Impostazioni accendi «Modalità avanzata», sotto **Avvia registrazione** compare un secondo tasto. Fa come la registrazione normale e in più guarda lo schermo: ogni volta che cambia e si ferma salva un passo **«Schermata cambiata»**, anche senza che tu tocchi niente. Serve con le macchine virtuali, che «prendono» mouse e tastiera e a Windows non fanno arrivare i clic. Rispetta «Cosa registrare»; se in primo piano c'è una VM, lo screenshot è della sua finestra. Per spegnere i passi «Schermata cambiata»: `"vm_osserva": false` in `config.json`.
 - **Finestra sempre della stessa altezza** in tutte le schermate larghe: se il contenuto non ci sta si scorre con la rotellina. 
 - **Barra laterale ripensata**: senza logo né nome; il tondo con le tre lineette in alto la chiude (restano le icone) e la riapre, e la scelta si ricorda. **Guida** e **Segnala** in basso hanno icona e grafica come le altre voci.
@@ -24,6 +24,15 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 ## Novità della versione 2.4
 - **Sezioni**: per raggruppare le registrazioni (una materia, un progetto…). Sono **cartelle vere** dentro la cartella dei progetti (`Registratore Azioni/Sezione/Progetto`), con nome e colore a scelta; i progetti già esistenti restano in «Senza sezione». Dalla nuova **barra laterale** (Home · Sezioni · Impostazioni) si creano, si rinominano, si colorano, si eliminano (solo se vuote) e si spostano le registrazioni con **Sposta in…**; **Importa…** copia dentro una sezione una registrazione che sta altrove. Nella schermata iniziale compare il campo **Sezione** (solo se ne esiste almeno una).
 - **Finestra più larga** con barra laterale: Home, Sezioni e Impostazioni. Il contenuto resta sempre centrato, a qualsiasi dimensione (anche a schermo intero); passando da una schermata all'altra la pagina non «lampeggia» più (si disegna la nuova prima di togliere la vecchia).
+- **Avviso di nuove versioni** (Impostazioni › «Avvisami delle nuove versioni», acceso di default): una volta al giorno il programma guarda le Releases di GitHub e, se ne trova una **stabile** più nuova, apre una finestrella con una breve animazione: **Scarica**, **Ricordamelo dopo**, **Salta questa versione**, **Disattiva gli avvisi**. Non scarica e non sostituisce niente da solo. «Controlla ora» in Impostazioni lo fa subito.
+  - È «stabile» una release che **non** è in bozza, **non** è spuntata come *pre-release* e ha la parola **stabile** nel titolo o nella descrizione. Le prove non vengono segnalate a nessuno.
+  - Come pubblicare: metti un tag `v2.10` (parte la build, che crea la release); quando l'exe ti convince, modifica la release su GitHub e scrivi «stabile» nella descrizione. Fino a quel momento nessuno riceve l'avviso.
+  - Il nome del repository è in cima a `registratore.py` (`GITHUB_REPO`): controlla che sia quello giusto.
+- **Notifiche** (nuova voce nella barra laterale, sopra Guida e Segnala, con un pallino rosso col numero): raccoglie le **nuove versioni** (restano qui anche dopo «Ricordamelo dopo») e i **possibili errori** (quelli che il programma scrive nei log: solo «Trovato un possibile errore» e il pulsante **Segnala**, senza dettagli tecnici; i dettagli restano nei log). La **✕** toglie la notifica dall'elenco (per una versione = salta quella versione); i **log non vengono mai toccati**. **Cancella tutte** svuota l'elenco, salvato in `notifiche.json` nella cartella di configurazione.
+- **Impostazioni › avvisi**: «Avvisami delle nuove versioni», «Anche con una finestrella» (la finestrella compare subito, senza è solo in Notifiche) e «Avvisami dei possibili errori».
+- **Lingua** (Italiano / English): si sceglie nel benvenuto (pillola con la bandierina, sotto ai pulsanti) e in **Impostazioni › Lingua**; cambia subito, senza riavviare. Di default segue la lingua di Windows. Traduce tutto il programma e la pagina HTML che crea (anche le frasi dei passi, come «Clic sinistro» → «Left click»). Anche **guida e demo** hanno la versione inglese (`guida_en.html`, `demo_en.html`): il programma apre quella nella lingua scelta. I dati (`passi.json`, log) restano sempre in italiano.
+- **Primo avvio**: benvenuto **a schermo intero**, sopra a tutto: titolo grande a sinistra (con sfondo blu notte e curve luminose), pulsanti con icone a destra, con una dissolvenza in entrata e in uscita; propone **Inizia a registrare**, **Guarda la demo** o **Leggi la guida**.
+- **Avvio più pulito**: la finestra compare solo quando la prima schermata è pronta (prima si poteva vedere per un attimo una barra scura a destra mentre si assestava).
 - **Niente scorrimento per pochi pixel**: se il contenuto sfora la finestra di pochissimo (solo il margine in fondo) la barra di scorrimento non compare più.
 - **La demo è stata aggiornata** alla versione attuale: barra laterale, sezioni con elenco e scheda, registrazione avanzata («Schermata cambiata»), Modalità avanzata e Reimposta finestra nelle Impostazioni, e due nuovi argomenti (Registrazione avanzata; Finestra e menu). Nella guida ci sono i pulsanti «Guarda la demo» per ognuno.
 - **Il «?» porta al punto giusto della guida**: per esempio quello accanto a «Avvia registrazione avanzata» apre la guida già sul paragrafo «Registrazione avanzata» (e lo evidenzia un attimo), non più all'inizio della scheda; lo stesso vale per «Sezioni».
@@ -92,7 +101,7 @@ Apri l'exe, scrivi il nome del progetto e premi **Avvia registrazione**.
 Serve solo GitHub: il workflow `.github/workflows/build.yml` crea l'exe con PyInstaller a ogni push su `main`.
 Per usare un'icona personalizzata basta aggiungere un `icon.png` quadrato (512×512 va benissimo, anche più grande) nella radice del repository.
 La guida (pulsante Guida / F1) e la demo (Impostazioni) sono pagine incluse nell'exe, che prende l'icona da `icon.png`: tienile nel repository. Con ogni nuova versione ricordati di aggiornare il numero in `registratore.py` (`VERSION`) e in `guida.html` (titolo, intestazione, piè di pagina e oggetto della mail).
-Ogni tag `v*` pubblica una release e ne tiene solo le ultime 3, così c'è sempre una versione precedente a cui tornare. La build si ferma se `tools/cjpeg.exe` non corrisponde all'impronta SHA256 attesa nel workflow.
+Ogni tag `v*` pubblica una release; le vecchie restano in Releases (si possono cancellare a mano da GitHub). La build si ferma se `tools/cjpeg.exe` non corrisponde all'impronta SHA256 attesa nel workflow.
 Il file `marchio_registratore.txt` serve alla pulizia automatica delle cartelle temporanee: tienilo nel repository.
 Gli angoli vengono arrotondati in automatico per l'exe, la finestra e la pagina HTML. I colori dell'interfaccia seguono l'icona (grigio-blu, blu→magenta, pallino rosso). Senza `icon.png` il programma usa un'icona di riserva.
 
@@ -100,7 +109,7 @@ In locale, con Python 3.12:
 
 ```
 pip install -r requirements.txt pyinstaller
-pyinstaller --onefile --windowed --name RegistratoreAzioni --collect-submodules pynput --add-data "marchio_registratore.txt;." --add-data "guida.html;." --add-data "demo.html;." --add-data "tools/cjpeg.exe;tools" registratore.py
+pyinstaller --onefile --windowed --name RegistratoreAzioni --collect-submodules pynput --add-data "marchio_registratore.txt;." --add-data "guida.html;." --add-data "demo.html;." --add-data "guida_en.html;." --add-data "demo_en.html;." --add-data "tools/cjpeg.exe;tools" registratore.py
 ```
 
 ## Impostazioni
