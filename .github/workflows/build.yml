@@ -26,7 +26,7 @@ jobs:
       - name: Crea l'exe (con icona se c'e' icon.png)
         shell: pwsh
         run: |
-          $opts = @("--onefile", "--windowed", "--name", "RegistratoreAzioni", "--collect-submodules", "pynput", "--add-data", "marchio_registratore.txt;.", "--add-data", "guida.html;.", "--add-data", "demo.html;.")
+          $opts = @("--onefile", "--windowed", "--name", "RegistratoreAzioni", "--collect-submodules", "pynput", "--add-data", "marchio_registratore.txt;.", "--add-data", "guida.html;.", "--add-data", "demo.html;.", "--add-data", "guida_en.html;.", "--add-data", "demo_en.html;.")
           # MozJPEG: cjpeg.exe (compilato dal sorgente ufficiale mozilla/mozjpeg) incluso nell'exe
           if (Test-Path tools/cjpeg.exe) {
             $opts += @("--add-data", "tools/cjpeg.exe;tools")
@@ -76,20 +76,11 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: v2.10 stabile
           files: dist/RegistratoreAzioni.exe
           body: |
+            stabile
+
             Exe non firmato: se Windows mostra SmartScreen scegli *Ulteriori informazioni → Esegui comunque*.
 
             SHA256: `${{ steps.hash.outputs.sha }}`
-
-      # Tiene in Releases le ultime 3 versioni (quella nuova piu' le 2 precedenti): cancella le piu' vecchie e i loro tag.
-      - name: Rimuovi le release vecchie (solo con un tag v*)
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ultimo = "${{ github.ref_name }}"
-          $tutte = @(gh release list --repo "${{ github.repository }}" --limit 100 --json tagName --jq ".[].tagName" | Where-Object { $_ })
-          $vecchie = $tutte | Select-Object -Skip 3 | Where-Object { $_ -ne $ultimo }
-          foreach ($t in $vecchie) { gh release delete $t --repo "${{ github.repository }}" --cleanup-tag --yes }
