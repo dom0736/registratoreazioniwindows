@@ -42,7 +42,7 @@ from pynput.keyboard import Key
 from pynput.mouse import Button
 
 APP = "Registratore Azioni"
-VERSION = "2.10"
+VERSION = "2.11"
 # Aggiornamenti: il programma guarda le Releases di GitHub e AVVISA (non scarica e non sostituisce niente).
 # Conta solo una release «stabile»: non in bozza, non marcata «pre-release» e con la parola «stabile» nel titolo o nella descrizione.
 GITHUB_REPO = "dom0736/registratoreazioniwindows"
@@ -216,6 +216,8 @@ EN = {
     "Registrazione annullata (era vuota).": "Recording cancelled (it was empty).",
     "Registrazione annullata. La trovi nei backup.": "Recording cancelled. You can find it in the backups.",
     " Copia di sicurezza fatta.": " Safety copy made.", "Anche la copia di sicurezza è fallita": "The safety copy failed too",
+    "Report creato sul Desktop. Non c'è un programma di posta: mandalo a": "Report created on the Desktop. No mail program found: send it to",
+    "(indirizzo copiato).": "(address copied).",
     "Report creato sul Desktop: allegalo alla mail che si è aperta.": "Report created on the Desktop: attach it to the email that opened.",
     "Cosa stavo facendo e cosa è andato storto:\n\n(allega il file di report)": "What I was doing and what went wrong:\n\n(attach the report file)",
     "Se non lo vedi, controlla la barra delle applicazioni.": "If you can't see it, check the taskbar.",
@@ -467,6 +469,8 @@ PASSI_ALTEZZA = 12 + PASSI_RIGHE * PASSI_RIGA + 16  # spazio sotto la barra (rig
 
 # Finestra larga con barra laterale (Home, Sezioni, Impostazioni): misure "logiche", si moltiplicano per la scala di Windows
 H_FISSA = 560                           # altezza di tutte le schermate larghe: non cambia da una all'altra
+BENV_W, BENV_H = 900, 560     # benvenuto: misura iniziale della finestra
+BENV_MIN = (760, 480)         # e la più piccola
 LARG_APERTA, LARG_CHIUSA = 150, 64       # barra laterale a sinistra: aperta (icone e nomi) o chiusa (solo icone)
 LARG_LATERALE = LARG_APERTA              # larghezza attuale (la cambia imposta_barra)
 EXTRA_W = 0                              # quanto la finestra è più larga del minimo (la sceglie l'utente)
@@ -764,6 +768,23 @@ def scegli_release(lista, attuale: str = VERSION):
         url = f"https://github.com/{GITHUB_REPO}/releases"
     tag = str(r.get("tag_name"))
     return {"versione": tag.lstrip("vV"), "tag": tag, "url": url}
+
+
+def c_e_programma_posta() -> bool:
+    """True se Windows ha un programma di posta per i link mailto: (su Windows Server spesso non c'è)."""
+    try:
+        import winreg
+    except ImportError:
+        return True  # non è Windows: ci pensa il sistema
+    for radice, chiave in ((winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\mailto\UserChoice"),
+                           (winreg.HKEY_CLASSES_ROOT, r"mailto\shell\open\command")):
+        try:
+            with winreg.OpenKey(radice, chiave):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def cerca_aggiornamento(timeout: float = 6.0):
@@ -2074,7 +2095,8 @@ class Registratore:
         except Exception:
             _log.exception("Osservatore schermo: non riesco ad aprire lo schermo")
             return
-        with sct:
+        di_fila = 0
+        try:
             while self.running:
                 time.sleep(0.35)
                 try:
@@ -2108,10 +2130,30 @@ class Registratore:
                         if self.t_ultimo_input >= det.inizio - 1.5:
                             continue  # c'è già un passo per clic/tasto: non ne faccio un altro per lo stesso cambio
                         self.q.put({"kind": "schermo", "vm_pid": pid})
+                    di_fila = 0
+                except mss.exception.ScreenShotError as e:
+                    # Succede quando Windows non lascia leggere lo schermo per un momento (blocco schermo, richiesta
+                    # di permessi, cambio di risoluzione): passa da solo. Non è un errore del programma.
+                    di_fila += 1
+                    det.reset()
+                    if di_fila == 1:
+                        _log.warning("Osservatore schermo: lettura dello schermo non riuscita (%s), riprovo", e)
+                    if di_fila % 5 == 0:   # se dura, si riapre la lettura dello schermo
+                        try:
+                            sct.close()
+                            sct = mss.mss()
+                        except Exception:
+                            pass
+                    time.sleep(1.0)
                 except Exception:
                     if not avvisato:
                         avvisato = True
                         _log.exception("Errore nell'osservatore dello schermo")
+        finally:
+            try:
+                sct.close()
+            except Exception:
+                pass
 
     # ---- thread che cattura e salva ----
     def _worker(self):
@@ -4053,7 +4095,10 @@ class BarraTema:
         if corsa <= 0 or spazio <= 0:
             return
         frazione = max(0.0, min(1.0, (y - self.offset - self.y0) / corsa))
-        self.muovi(frazione * spazio)
+        try:
+            self.muovi(frazione * spazio)
+        except tk.TclError:
+            pass   # la lista è già stata chiusa (cambio di schermata mentre si trascinava): niente da muovere
 
     def rilascia(self):
         self.cv.itemconfig(self.pomello, fill=self.col_pomello)
@@ -4170,8 +4215,9 @@ class App:
                 return
 
     def _barre_muovi(self, e):
-        if self._barra_att:
-            self._barra_att.trascina(e.y)
+        b = self._barra_att
+        if b and b.cv is self.cv:   # una barra di una schermata già sostituita non conta
+            b.trascina(e.y)
 
     def _barre_rilascia(self, _e):
         if self._barra_att:
@@ -4242,7 +4288,7 @@ class App:
 
     def _su_configure(self, e):
         """L'utente trascina il bordo o ingrandisce la finestra: dopo una breve pausa si ridisegna a quella misura."""
-        if e.widget is not self.root or self.scena not in SCENE_ANIMATE or self._senza_bordo:
+        if e.widget is not self.root or (self.scena not in SCENE_ANIMATE and self.scena != "benvenuto") or self._senza_bordo:
             return
         job = getattr(self, "_cfg_job", None)
         if job:
@@ -4255,10 +4301,16 @@ class App:
     def _ridimensiona(self):
         global EXTRA_W
         self._cfg_job = None
-        if self.scena not in SCENE_ANIMATE or self._senza_bordo:
+        if (self.scena not in SCENE_ANIMATE and self.scena != "benvenuto") or self._senza_bordo:
             return
         w = round(self.root.winfo_width() / self.k)
         h = round(self.root.winfo_height() / self.k)
+        if self.scena == "benvenuto":   # il benvenuto resta nella finestra: si rifà alla misura nuova
+            if getattr(self, "_benv_uscendo", False) or (abs(w - self.w) <= 2 and abs(h - self.h) <= 2):
+                return
+            self._benv_senza_anim = True
+            self._scena_benvenuto(w, h)
+            return
         ew = max(0, w - (LARG_LATERALE + 570))
         eh = max(0, h - self._h_base())
         if abs(ew - EXTRA_W) <= 2 and abs(eh - getattr(self, "extra_h", 0)) <= 2:
@@ -4309,8 +4361,13 @@ class App:
         self.w, self.h = w, h
         self._rr_log = []
         self._modo_finestra(senza_bordo)
-        larga = nome in SCENE_ANIMATE and not senza_bordo
-        chiave_wm = (larga, self._px(LARG_APERTA + 570), self._px(self._h_base()), self.c["grad"][0])  # minimo fisso: aprire/chiudere la barra non tocca la finestra
+        benv = nome == "benvenuto" and not senza_bordo
+        larga = (nome in SCENE_ANIMATE or benv) and not senza_bordo
+        if benv:
+            minimo = (self._px(BENV_MIN[0]), self._px(BENV_MIN[1]))
+        else:
+            minimo = (self._px(LARG_APERTA + 570), self._px(self._h_base()))
+        chiave_wm = (larga, minimo[0], minimo[1], self.c["grad"][0])  # minimo fisso: aprire/chiudere la barra non tocca la finestra
         if chiave_wm != getattr(self, "_wm_prec", None):
             self._wm_prec = chiave_wm
             try:
@@ -4461,13 +4518,22 @@ class App:
         return foto
 
     def _mani(self, oggetti, entra=None, esce=None, click=None):
+        cv0 = self.cv
+
+        def solo_qui(f):
+            # Mentre si cambia schermata il canvas vecchio resta sotto per un attimo: i suoi eventi (es. «esce»)
+            # non devono toccare gli elementi del canvas nuovo, che hanno gli stessi numeri (l'icona spariva).
+            def g(e):
+                if self.cv is cv0:
+                    return f(e)
+            return g
         for o in oggetti:
             if entra:
-                self.cv.tag_bind(o, "<Enter>", entra)
+                cv0.tag_bind(o, "<Enter>", solo_qui(entra))
             if esce:
-                self.cv.tag_bind(o, "<Leave>", esce)
+                cv0.tag_bind(o, "<Leave>", solo_qui(esce))
             if click:
-                self.cv.tag_bind(o, "<Button-1>", click)
+                cv0.tag_bind(o, "<Button-1>", solo_qui(click))
 
     def _bottone(self, x, y, w, h, testo, cmd, primario=False, font=FONT_B):
         c = self.c
@@ -4898,13 +4964,23 @@ class App:
                    esce=lambda _e: (self.cv.itemconfig(it, image=pn), self.cv.config(cursor="")),
                    click=lambda _e: cmd())
 
-    def _scena_benvenuto(self):
-        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        w, h = sw / self.k, sh / self.k
+    def _scena_benvenuto(self, w=None, h=None):
+        """Il benvenuto è una finestra normale (con la sua barra del titolo): si può spostare, ingrandire e chiudere.
+        Le animazioni restano dentro la finestra, anche se la si allarga."""
+        prima = self.scena != "benvenuto"
+        if w is None or h is None:
+            w, h = BENV_W, BENV_H
+        w, h = max(BENV_MIN[0], int(w)), max(BENV_MIN[1], int(h))
         self._benv_uscendo = False
-        self._scena("benvenuto", w, h, "schermo", senza_bordo=True)
+        self._scena("benvenuto", w, h, "centro" if prima else None)
         self.root.title(APP)
-        self.root.attributes("-topmost", True)   # sopra a tutto, anche alla barra di Windows
+        try:
+            hw = hwnd_finestra(self.root)
+            colora_titolo(hw, (7, 11, 40), (244, 246, 255), True)   # barra del titolo dello stesso blu notte
+            self._titolo_prec = None                                  # la schermata dopo la rimette del suo colore
+            self.root.configure(bg="#070B28")
+        except Exception:
+            pass
         try:
             self.base = img_sfondo_benvenuto(self._px(w), self._px(h))
             self.cv.config(bg="#070B28")
@@ -4912,10 +4988,10 @@ class App:
             _log.exception("Sfondo del benvenuto non disegnato")
         self._sfondo_pronto()
         cv, px = self.cv, self._px
-        mx, div = w * 0.10, w * 0.57
-        colw = div - mx - 40
-        bx = w * 0.62
-        bw = max(300.0, min(540.0, w - bx - w * 0.06))
+        mx, div = w * 0.08, w * 0.56
+        colw = div - mx - 30
+        bx = w * 0.60
+        bw = max(230.0, min(540.0, w - bx - w * 0.06))
         fam = "Segoe UI Semibold"
         pt = int(max(24, min(54, h * 0.055)))
 
@@ -4930,7 +5006,7 @@ class App:
             lh = tkfont.Font(font=(fam, pt)).metrics("linespace") / self.k
         except Exception:
             lh = pt * 1.8
-        L = int(max(72, min(132, h * 0.14)))
+        L = int(max(64, min(132, h * 0.14)))
         gap1, gap2 = h * 0.045, h * 0.032
         pts = int(max(13, min(22, h * 0.026)))
         lh *= 0.80                                # righe del titolo ravvicinate
@@ -4966,7 +5042,7 @@ class App:
         gruppo("b2", (mx - 10, ysub - 6, mx + colw, ysub + pts * 2.2),
                lambda: self._testo(mx, ysub, "Un passo, uno screenshot.", ("Segoe UI", pts), "#7C86C8"))
 
-        hp, hs = max(54.0, min(96.0, h * 0.105)), max(48.0, min(84.0, h * 0.09))
+        hp, hs = max(50.0, min(96.0, h * 0.105)), max(44.0, min(84.0, h * 0.09))
         gp = h * 0.026
         ttot = hp + 2 * hs + 2 * gp
         hl = max(38.0, min(48.0, h * 0.045))          # selettore della lingua, sotto ai pulsanti
@@ -5154,8 +5230,15 @@ class App:
 
         def finisci():
             self._benv_uscendo = False
-            self.root.attributes("-topmost", False)
-            self._scena_avvio(pos="centro")
+            try:   # la Home prende la misura che ha la finestra ora (se l'hai allargata, resta larga)
+                ww, hh = round(self.root.winfo_width() / self.k), round(self.root.winfo_height() / self.k)
+                if abs(ww - BENV_W) <= 2 and abs(hh - BENV_H) <= 2:   # misura iniziale: la Home ha la sua
+                    ww, hh = LARG_LATERALE + 570, self._h_base()
+                imposta_extra(max(0, ww - (LARG_LATERALE + 570)))
+                self.extra_h = max(0, hh - self._h_base())
+            except Exception:
+                pass
+            self._scena_avvio()
             if azione:
                 self.root.after(300, azione)   # la demo o la guida si aprono davanti alla Home, non sotto al benvenuto
 
@@ -5424,8 +5507,8 @@ class App:
         def lavoro():
             try:
                 self._agg_ris = ("ok", cerca_aggiornamento())
-            except Exception as e:  # nessuna rete, GitHub irraggiungibile, repository privato…
-                _log.info("controllo aggiornamenti non riuscito: %s", e)
+            except Exception as e:  # nessuna rete, GitHub irraggiungibile, repository privato…: è normale, non è un errore
+                _log.info("controllo aggiornamenti non riuscito (senza internet è normale): %s", e)
                 self._agg_ris = ("errore", None)
         threading.Thread(target=lavoro, daemon=True).start()
         self.root.after(400, self._agg_attendi)
@@ -7089,6 +7172,15 @@ class App:
             subprocess.Popen(f'explorer /select,"{percorso}"')
         except Exception:
             pass
+        if not c_e_programma_posta():  # per esempio Windows Server senza Outlook: niente mail da aprire
+            try:
+                self.root.clipboard_clear()
+                self.root.clipboard_append(EMAIL)
+            except Exception:
+                pass
+            self._msg(tr("Report creato sul Desktop. Non c'è un programma di posta: mandalo a") + f" {EMAIL} "
+                      + tr("(indirizzo copiato)."))
+            return
         oggetto = urllib.parse.quote(tr(f"Segnalazione {APP} {VERSION}"))
         corpo = urllib.parse.quote(tr("Cosa stavo facendo e cosa è andato storto:\n\n(allega il file di report)"))
         try:
