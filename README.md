@@ -11,6 +11,15 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 - Si apre da **Impostazioni → Demo interattiva → Apri**, dal pulsante ▶ in alto nella Guida e dai pulsanti «Guarda la demo» di ogni sezione della Guida.
 - Alla **prima volta** che si apre il programma compare «Sembra la tua prima volta qui» con **Guarda la demo** o **Salta**. Non torna più.
 
+## Novità della versione 3.0
+
+- **MozJPEG di partenza**: i nuovi utenti partono con MozJPEG (le impostazioni già salvate non cambiano).
+- **Salvataggio nella pagina HTML**: quando premi «Salva copia» lo sfondo si scurisce e compare una finestra «Salvataggio in corso» con barra di avanzamento e, premendo «Mostra i dettagli», immagini copiate, elementi che mancano e file in corso.
+- **Pagina HTML in inglese**: corretto un apice che bloccava lo script della pagina quando la lingua era English.
+
+- **Correzioni dal log**: ora non possono più comparire gli errori `unknown option "-image"` (cambio schermata con il mouse sopra), `invalid command name …listbox` (barra trascinata mentre si cambia schermata) e `BitBlt` (lo schermo non leggibile per un momento: il programma aspetta e riprova, senza notifiche).
+- **Demo aggiornata** (italiano e inglese): benvenuto, notifiche, lingua, avvisi, Segnala e «Sposta in…».
+
 ## Novità della versione 2.11
 
 - **Benvenuto nella finestra**: non è più a schermo intero. È una normale finestra (si sposta, si allarga, si chiude) e le animazioni restano al suo interno, anche allargandola.
@@ -33,7 +42,7 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 - **Finestra più larga** con barra laterale: Home, Sezioni e Impostazioni. Il contenuto resta sempre centrato, a qualsiasi dimensione (anche a schermo intero); passando da una schermata all'altra la pagina non «lampeggia» più (si disegna la nuova prima di togliere la vecchia).
 - **Avviso di nuove versioni** (Impostazioni › «Avvisami delle nuove versioni», acceso di default): una volta al giorno il programma guarda le Releases di GitHub e, se ne trova una **stabile** più nuova, apre una finestrella con una breve animazione: **Scarica**, **Ricordamelo dopo**, **Salta questa versione**, **Disattiva gli avvisi**. Non scarica e non sostituisce niente da solo. «Controlla ora» in Impostazioni lo fa subito.
   - È «stabile» una release che **non** è in bozza, **non** è spuntata come *pre-release* e ha la parola **stabile** nel titolo o nella descrizione. Le prove non vengono segnalate a nessuno.
-  - Come pubblicare: metti un tag `v2.11` (parte la build, che crea la release); quando l'exe ti convince, modifica la release su GitHub e scrivi «stabile» nella descrizione. Fino a quel momento nessuno riceve l'avviso.
+  - Come pubblicare: metti un tag `v3.0` (parte la build, che crea la release); quando l'exe ti convince, modifica la release su GitHub e scrivi «stabile» nella descrizione. Fino a quel momento nessuno riceve l'avviso.
   - Il nome del repository è in cima a `registratore.py` (`GITHUB_REPO`): controlla che sia quello giusto.
 - **Notifiche** (nuova voce nella barra laterale, sopra Guida e Segnala, con un pallino rosso col numero): raccoglie le **nuove versioni** (restano qui anche dopo «Ricordamelo dopo») e i **possibili errori** (quelli che il programma scrive nei log: solo «Trovato un possibile errore» e il pulsante **Segnala**, senza dettagli tecnici; i dettagli restano nei log). La **✕** toglie la notifica dall'elenco (per una versione = salta quella versione); i **log non vengono mai toccati**. **Cancella tutte** svuota l'elenco, salvato in `notifiche.json` nella cartella di configurazione.
 - **Impostazioni › avvisi**: «Avvisami delle nuove versioni», «Anche con una finestrella» (la finestrella compare subito, senza è solo in Notifiche) e «Avvisami dei possibili errori».

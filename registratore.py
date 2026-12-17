@@ -42,7 +42,7 @@ from pynput.keyboard import Key
 from pynput.mouse import Button
 
 APP = "Registratore Azioni"
-VERSION = "2.11"
+VERSION = "3.0"
 # Aggiornamenti: il programma guarda le Releases di GitHub e AVVISA (non scarica e non sostituisce niente).
 # Conta solo una release «stabile»: non in bozza, non marcata «pre-release» e con la parola «stabile» nel titolo o nella descrizione.
 GITHUB_REPO = "dom0736/registratoreazioniwindows"
@@ -417,10 +417,14 @@ HTML_EN = [
      'This is a single file: to make an edited copy, open index.html from the project folder.'),
     ('Per salvare la copia serve Microsoft Edge o Google Chrome.', 'To save the copy you need Microsoft Edge or Google Chrome.'),
     ('Il browser non permette quella cartella: scegli la cartella dei progetti (non Documenti o Desktop).',
-     "The browser doesn't allow that folder: choose the projects folder (not Documents or Desktop)."),
+     "The browser does not allow that folder: choose the projects folder (not Documents or Desktop)."),
     ("'Non riesco ad aprire la cartella: '", "'I can\\'t open the folder: '"),
     ("scegli la cartella che CONTIENE «", "choose the folder that CONTAINS «"),
     ("» (la cartella dei progetti o la sua sezione), non il progetto stesso", "» (the projects folder or its section), not the project itself"),
+    ("Salvataggio in corso", "Saving"), ("Attendi un momento e non chiudere questa pagina.", "Please wait and do not close this page."),
+    ("Preparo la cartella…", "Preparing the folder…"), ("Copio le immagini…", "Copying images…"), ("Scrivo i passi…", "Writing the steps…"),
+    ("Scrivo la pagina…", "Writing the page…"), ("'Fatto'", "'Done'"), ("Mostra i dettagli <span>", "Show details <span>"),
+    (">Immagini copiate<", ">Images copied<"), (">Elementi che mancano<", ">Items left<"), (">File in corso<", ">Current file<"),
     ("'Copio le immagini '", "'Copying images '"), ("✓ Creata la cartella «", "✓ Folder created «"),
     (r"». L\'originale non è cambiato.", r"». The original has not changed."),
     ("'Non sono riuscito a salvare: '", "'I couldn\\'t save: '"),
@@ -547,7 +551,7 @@ MODALITA_DEFAULT = {
 
 CONFIG_DEFAULT = {
     "cartella_radice": "",
-    "modalita_corrente": "Normale",
+    "modalita_corrente": "MozJPEG",
     "modalita": MODALITA_DEFAULT,
     "tasto_pausa": "f10",
     "tasto_fine": "f9",
@@ -557,7 +561,7 @@ CONFIG_DEFAULT = {
     "tema": "scuro",
     "nascondi_barra": True,
     "backup_massimo": 10,
-    "jpeg_motore": "standard",  # "standard" (Pillow) oppure "mozjpeg" (cjpeg incluso nell'exe)
+    "jpeg_motore": "mozjpeg",   # "mozjpeg" (cjpeg incluso nell'exe, di partenza) oppure "standard" (Pillow)
     "moz_qualita": 30,          # 10-90
     "moz_scala": 100,           # 50-100 (% della dimensione dello schermo)
     "moz_444": False,           # True = colori a piena risoluzione (bordi dei riquadri piu' netti)
@@ -2488,6 +2492,28 @@ figure:hover .op,figure:focus-within .op{opacity:1;visibility:visible}
 #lbc{position:fixed;bottom:0;left:0;right:0;padding:14px 70px;color:#ddd;font-size:.85rem;text-align:center;background:linear-gradient(transparent,rgba(0,0,0,.7))}
 @media (max-width:560px){.top{flex-wrap:wrap}.tools{margin-left:auto}.passo{grid-template-columns:1fr}}
 
+/* ---- popup «Salvataggio in corso»: sfondo scuro, barra di avanzamento e dettagli ---- */
+#sv{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:center;padding:18px;
+  background:rgba(6,9,18,.72);backdrop-filter:blur(5px)}
+#sv[hidden]{display:none}
+.sv-box{width:min(440px,100%);padding:26px 26px 20px;border-radius:24px;background:var(--campo);color:var(--fg);
+  border:1px solid var(--cb);box-shadow:0 28px 70px rgba(0,0,0,.55);text-align:center}
+.sv-rot{width:34px;height:34px;margin:0 auto 12px;border-radius:50%;border:3px solid var(--cb);border-top-color:#6d8bff;animation:svgira .9s linear infinite}
+@keyframes svgira{to{transform:rotate(360deg)}}
+.sv-box h2{margin:0 0 4px;font-size:1.15rem}
+.sv-sub{margin:0 0 18px;color:var(--mut);font-size:.9rem}
+.sv-bar{height:12px;border-radius:999px;background:var(--cb);overflow:hidden}
+.sv-bar i{display:block;height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#3d6fff,#a855f7);transition:width .25s ease}
+.sv-riga{display:flex;justify-content:space-between;gap:12px;margin:8px 2px 0;font-size:.88rem;color:var(--mut)}
+.sv-riga b{color:var(--fg)}
+.sv-det{margin-top:14px;padding:6px 14px;border-radius:999px;border:1px solid var(--cb);background:var(--vetro);color:var(--fg);font:inherit;font-size:.85rem;cursor:pointer}
+.sv-det span{display:inline-block;transition:transform .2s}
+.sv-det[aria-expanded="true"] span{transform:rotate(180deg)}
+#svdet{margin-top:12px;padding:10px 14px;border-radius:14px;background:var(--vetro);text-align:left;font-size:.86rem}
+#svdet[hidden]{display:none}
+#svdet div{display:flex;justify-content:space-between;gap:14px;padding:3px 0}
+#svdet b{font-weight:600;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.sv-rot{animation:none}.sv-bar i{transition:none}}
 /* ---- popup «Cerca» ---- */
 #tv,#gu{position:fixed;inset:0;z-index:15;display:flex;align-items:center;justify-content:center;padding:18px;
   background:rgba(8,12,20,.6);backdrop-filter:blur(4px)}
@@ -2699,6 +2725,22 @@ __LOGO__
 <span id="sbt"></span>
 <button class="bt" id="bann" type="button">Annulla</button>
 <button class="bt p" id="bsal" type="button">Salva copia</button>
+</div>
+
+<div id="sv" hidden role="alertdialog" aria-modal="true" aria-labelledby="svt">
+<div class="sv-box">
+<div class="sv-rot" aria-hidden="true"></div>
+<h2 id="svt">Salvataggio in corso</h2>
+<p class="sv-sub">Attendi un momento e non chiudere questa pagina.</p>
+<div class="sv-bar" id="svb" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="svbi"></i></div>
+<div class="sv-riga"><span id="svfase">Preparo la cartella…</span><b id="svp">0%</b></div>
+<button class="sv-det" id="svd" type="button" aria-expanded="false" aria-controls="svdet">Mostra i dettagli <span>⌄</span></button>
+<div id="svdet" hidden>
+<div>Immagini copiate<b id="svc">0 / 0</b></div>
+<div>Elementi che mancano<b id="svm">0</b></div>
+<div>File in corso<b id="svf">—</b></div>
+</div>
+</div>
 </div>
 
 <div id="tv" hidden>
@@ -3029,6 +3071,19 @@ async function scrivi(dir,nome,contenuto){
   const w=await (await dir.getFileHandle(nome,{create:true})).createWritable();
   await w.write(contenuto);await w.close();
 }
+function svApri(){svDett(false);svAgg(0,1,'Preparo la cartella…','',0,0);$('#sv').hidden=false;}
+function svChiudi(){$('#sv').hidden=true;}
+function svDett(v){$('#svdet').hidden=!v;$('#svd').setAttribute('aria-expanded',v?'true':'false');}
+$('#svd').onclick=()=>svDett($('#svdet').hidden);
+/* fatti/tot = elementi da scrivere (immagini + passi.json + index.html); copiate/ntot = solo le immagini */
+function svAgg(fatti,tot,fase,file,copiate,ntot){
+  const p=tot?Math.min(100,Math.round(fatti*100/tot)):0;
+  $('#svbi').style.width=p+'%';$('#svp').textContent=p+'%';$('#svb').setAttribute('aria-valuenow',p);
+  $('#svfase').textContent=fase;
+  $('#svc').textContent=copiate+' / '+ntot;
+  $('#svm').textContent=Math.max(0,tot-fatti);
+  $('#svf').textContent=file||'—';
+}
 async function salva(){
   if(occupato||!modifiche())return;
   if(gia_unico()){avviso('Questo è un file unico: per fare una copia modificata apri index.html dalla cartella del progetto.',9000);return;}
@@ -3045,7 +3100,7 @@ async function salva(){
     return;
   }
   }
-  occupato=true;aggiorna();
+  occupato=true;aggiorna();svApri();
   let creata='',genitore=null;   /* se qualcosa va storto a metà, tolgo la copia incompleta: niente cartelle a metà in giro */
   try{
     const orig=nomeCartella();
@@ -3064,12 +3119,15 @@ async function salva(){
     const file=[];
     const tolte=new Set(eliminati.map(p=>p.img.split('/').pop()));   /* gli screenshot dei passi eliminati non vanno nella copia */
     for await(const [n,h] of sorg.entries())if(h.kind==='file'&&!tolte.has(n))file.push([n,h]);
-    let fatti=0;
+    let fatti=0;const tot=file.length+2;
+    svAgg(0,tot,'Copio le immagini…','',0,file.length);
     for(const [n,h] of file){
-      avviso('Copio le immagini '+(++fatti)+' / '+file.length+'…');
+      svAgg(fatti,tot,'Copio le immagini…',n,fatti,file.length);
       const w=await (await dimm.getFileHandle(n,{create:true})).createWritable();
       await (await h.getFile()).stream().pipeTo(w);
+      fatti++;
     }
+    svAgg(fatti,tot,'Scrivo i passi…','passi.json',fatti,file.length);
 
     const passi=D.passi.map((p,i)=>{
       const q=Object.assign({},p);
@@ -3078,19 +3136,22 @@ async function salva(){
     });
     const dati={progetto:nome,titolo:D.titolo,creato:D.creato,modalita:D.modalita,versione:D.versione||null,passi:passi};
     await scrivi(dest,'passi.json',JSON.stringify(dati,null,2));
+    svAgg(fatti+1,tot,'Scrivo la pagina…','index.html',fatti,file.length);
 
     const html=paginaConDati(await testoDi(src,'index.html'),nome,passi);
     await scrivi(dest,'index.html',html);
+    svAgg(tot,tot,'Fatto','',fatti,file.length);
 
     creata='';
     base.titolo=D.titolo;base.testi=D.passi.map(p=>p.testo);
     D.passi.forEach((p,i)=>{if(passi[i].testo_originale)p.testo_originale=passi[i].testo_originale;});
     snapshot();
     occupato=false;
+    svChiudi();
     render();
     avviso('✓ Creata la cartella «'+nome+'». L\'originale non è cambiato.',10000);
   }catch(e){
-    occupato=false;
+    occupato=false;svChiudi();
     if(creata&&genitore){try{await genitore.removeEntry(creata,{recursive:true});}catch(_){}}
     avviso('Non sono riuscito a salvare: '+e.message,12000);
   }
@@ -5496,7 +5557,8 @@ class App:
         self._agg_controlla(False)
 
     def _agg_controlla(self, manuale):
-        if self._agg_ris == "in corso":
+        if self._agg_ris is not None:   # un controllo è in corso, o ha già un risultato che sta per essere letto
+            self._agg_manuale = self._agg_manuale or manuale
             return
         self._agg_manuale = manuale
         self._agg_ris = "in corso"
@@ -5519,6 +5581,8 @@ class App:
         ris = self._agg_ris
         if ris == "in corso":
             self.root.after(400, self._agg_attendi)
+            return
+        if ris is None:   # un altro giro di controllo ha già letto il risultato
             return
         self._agg_ris = None
         stato, rel = ris
