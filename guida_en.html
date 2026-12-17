@@ -329,22 +329,43 @@ h3[id]{scroll-margin-top:90px}
   <div class="n">09</div>
   <div class="cont">
     <h2>Settings</h2>
+        <p>Settings is a list of <strong>groups</strong>, each with its own icon and a line saying how it is set. One click opens the group's page, which <strong>slides in from right to left</strong>; to go back use the <strong>round arrow</strong> at the top left (or <kbd>Esc</kbd>), and the page slides out to the right.</p>
+    <h3>Software update</h3>
     <ul>
-      <li><strong>Projects folder:</strong> where to save the recordings.</li>
-      <li><strong>Theme:</strong> dark or light, it also applies to the HTML pages.</li>
+      <li><strong>Notify me of new versions:</strong> usually <strong>Yes</strong>. Once a day the program checks GitHub for a newer <strong>stable</strong> version; if there is one, a little pop-up opens with <strong>Download</strong> (opens the version's page in the browser), <strong>Remind me later</strong> (you'll hear about it again at the next check), <strong>Skip this version</strong> and <strong>Turn off notifications</strong>. It doesn't download or replace anything by itself: you download the new file and put it in place of the old one. <strong>Check now</strong> does it right away (in that case the pop-up doesn't open: there's a <strong>Download</strong> button in the row). To do this, the program contacts GitHub (like any website, it sees your IP address); with <strong>No</strong> it contacts nobody. If there's no internet, nothing happens.</li>
+      <li><strong>The update page:</strong> at the top a coloured banner with <strong>NEW VERSION</strong> and the number; below, <strong>What is new</strong> lists what changed in the latest versions after yours (if yours is the latest, you see <strong>You are up to date</strong> and when it was last checked). The buttons are <strong>Download now</strong> (opens the version's page in the browser), <strong>Later</strong> and the link <strong>Skip this version</strong>. <strong>Check now</strong> does it right away. A red dot on the row tells you a new version is out; it stays even after restarting the program, until you skip it.</li>
+
+    </ul>
+    <h3>Recording</h3>
+    <ul>
       <li><strong>Typed text:</strong> with <strong>Yes</strong> the letters you type end up in the steps. If you press <strong>No</strong> a warning appears: from then on, dots (•••) replace the letters, also in “Search”, and they can't be recovered later. You have to confirm with <strong>Yes, don't record</strong>. While it's off, a red note stays on the home screen (one click and you're back in Settings).</li>
       <li><strong>Hide bar:</strong> keeps the recording bar out of the screenshots. It works on Windows 10 (version 2004 or later) and on Windows 11.</li>
-      <li><strong>Compression:</strong> Standard or MozJPEG, with quality and size.</li>
-      <li><strong>Window:</strong> the <strong>Reset</strong> button puts only the size, position and side menu back to how they were at the start. Handy if the window ends up out of place; the other settings stay.</li>
       <li><strong>Advanced mode:</strong> usually <strong>No</strong>. With <strong>Yes</strong> the <strong>Start advanced recording</strong> button shows up on the home screen (see <a href="#macchine-virtuali">Advanced recording</a>).</li>
-      <li><strong>Notify me of new versions:</strong> usually <strong>Yes</strong>. Once a day the program checks GitHub for a newer <strong>stable</strong> version; if there is one, a little pop-up opens with <strong>Download</strong> (opens the version's page in the browser), <strong>Remind me later</strong> (you'll hear about it again at the next check), <strong>Skip this version</strong> and <strong>Turn off notifications</strong>. It doesn't download or replace anything by itself: you download the new file and put it in place of the old one. <strong>Check now</strong> does it right away (in that case the pop-up doesn't open: there's a <strong>Download</strong> button in the row). To do this, the program contacts GitHub (like any website, it sees your IP address); with <strong>No</strong> it contacts nobody. If there's no internet, nothing happens.</li>
+    </ul>
+    <h3>Image quality</h3>
+    <ul>
+      <li><strong>Compression:</strong> Standard or MozJPEG, with quality and size.</li>
+    </ul>
+    <h3>Appearance and language</h3>
+    <ul>
+      <li><strong>Theme:</strong> dark or light, it also applies to the HTML pages.</li>
       <li><strong>Language:</strong> <strong>Italiano</strong> or <strong>English</strong>. It changes right away, even from the welcome screen; at first it follows the Windows language. It applies to the program and to the HTML page it creates.</li>
-      <li><strong>Language:</strong> <strong>Italiano</strong> or <strong>English</strong>. It changes immediately, even from the welcome screen; at first it follows the language of Windows. It applies to the program, to the HTML page it creates, and to this guide and the demo.</li>
+      <li><strong>Window:</strong> the <strong>Reset</strong> button puts only the size, position and side menu back to how they were at the start. Handy if the window ends up out of place; the other settings stay.</li>
+    </ul>
+    <h3>Folders and backups</h3>
+    <ul>
+      <li><strong>Projects folder:</strong> where to save the recordings.</li>
+      <li><strong>Backups to keep:</strong> how many to keep (5, 10, 20 or 50).</li>
+      <li><strong>Deleted backups:</strong> <strong>Manage</strong> opens the list (see <a href="#backup">Cancelling and managing backups</a>).</li>
+    </ul>
+    <h3>Notifications and alerts</h3>
+    <ul>
       <li><strong>Also with a pop-up:</strong> with <strong>Yes</strong> (usually) the new version also shows up right away as a pop-up; with <strong>No</strong> you only find it in <a href="#notifiche">Notifications</a>.</li>
       <li><strong>Notify me of possible errors:</strong> with <strong>Yes</strong> the errors the program writes to the logs also show up in <a href="#notifiche">Notifications</a>, with an invitation to report them.</li>
-      <li><strong>Backups to keep:</strong> how many to keep (5, 10, 20 or 50).</li>
+    </ul>
+    <h3>Interactive demo</h3>
+    <ul>
       <li><strong>Interactive demo:</strong> <strong>Open</strong> shows the demo with simulated windows in the browser. The first time you open the program, a welcome appears in a normal window (you can move and enlarge it), with the big title on the left, the buttons on the right and a fade in and out, offering the demo or the guide (<strong>Start recording</strong> to skip them).</li>
-      <li><strong>Deleted backups:</strong> <strong>Manage</strong> opens the list (see <a href="#backup">Cancelling and managing backups</a>).</li>
     </ul>
     <h3 id="notifiche">Notifications <span class="nuovo">New</span></h3>
     <ul>
@@ -364,7 +385,7 @@ h3[id]{scroll-margin-top:90px}
       <li>The animations between one screen and the next can be turned off with <code>"animazioni": false</code> (see <a href="#avanzate">Advanced settings</a>).</li>
     </ul>
     <p style="margin-top:12px"><a class="bt" href="demo_en.html#finestra"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" style="vertical-align:-1px;margin-right:6px"><path d="M6 4l14 8-14 8z"/></svg>Window and menu demo</a></p>
-    <p>If your screen is short, Settings scrolls with the wheel or with the bar on the right. To change the shortcut keys or other options that aren't here, see <a href="#avanzate">Advanced settings</a>.</p>
+    <p>If your screen is short, the Settings pages scroll with the wheel or with the bar on the right. To change the shortcut keys or other options that aren't here, see <a href="#avanzate">Advanced settings</a>.</p>
     <p style="margin-top:12px"><a class="bt" href="demo_en.html#impostazioni"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" style="vertical-align:-1px;margin-right:6px"><path d="M6 4l14 8-14 8z"/></svg>Watch the demo</a></p>
   </div>
 </article>

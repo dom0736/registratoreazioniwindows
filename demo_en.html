@@ -67,6 +67,7 @@ body{margin:0;font:15px/1.55 "Segoe UI",system-ui,sans-serif;color:#fff;backgrou
 .row{display:flex;gap:8px}.row .b{flex:1}
 .bar{width:340px;max-width:100%;border-radius:20px;background:#161f2d;color:#f4f7fb;padding:6px 10px;box-shadow:0 14px 40px rgba(0,0,0,.45);animation:in .25s;position:relative;font-size:12px}
 .bar>div{display:flex;align-items:center;gap:8px;height:28px}.bar b{flex:1}
+.aw.bar{background:none;padding:0;box-shadow:none;border-radius:0;animation:none;font-size:inherit}.aw.bar>.bar{display:block;height:auto;gap:0}
 .dot{width:12px;height:12px;border-radius:50%;background:#ff4d5a}.dot.o{background:#ffb020}
 .c{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.13);display:grid;place-items:center;font-size:11px}
 .bar .pn{display:block;height:auto;margin-top:8px;border-top:1px solid #3a4a62;padding-top:6px}.pn p{margin:0;display:flex;justify-content:space-between;align-items:center;padding:4px 2px}
@@ -115,6 +116,7 @@ pre{margin:0;font:13px/1.7 Consolas,monospace}mark{background:none;color:inherit
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}.cd{padding:12px;border-radius:12px;background:var(--card);border:1px solid var(--cb);font-size:12.5px}.cd b{display:block}.cd small{color:var(--mut)}.cd i{display:block;width:24px;height:17px;border-radius:4px;margin-bottom:8px}.cd.nw{background:none;border-style:dashed;text-align:center;color:var(--mut);display:grid;place-items:center}
 .lst{display:flex;gap:8px;margin:8px 0}.lst>div:first-child{width:36%}.lst .cr{flex:1;padding:10px;border-radius:12px;background:var(--card);border:1px solid var(--cb);font-size:12px;line-height:1.7}.lst .pv{position:relative;height:64px;border-radius:8px;background:rgba(127,140,170,.25);margin-bottom:6px}.lst .pv u{position:absolute;left:34%;top:30%;width:46px;height:20px;border:3px solid #ef4444;border-radius:6px}.lst .cr span{color:var(--mut);display:inline-block;width:52px}
 .dots{display:flex;gap:10px;margin:8px 0 14px}.dots i{width:26px;height:26px;border-radius:50%}.dots i.on{outline:3px solid #fff;outline-offset:2px}
+.mg{background:var(--v);border-radius:14px;padding:2px 12px;margin-bottom:10px}.mr{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--cb)}.mg .mr:last-child{border-bottom:0}.mr>i{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:#fff;flex:none}.mr>div{flex:1;min-width:0}.mr b{display:block;font-weight:500;font-size:13px}.mr small{display:block;font-size:11px;color:var(--mut)}.mr>em{font-style:normal;color:var(--mut)}.mr .rd{width:8px;height:8px;border-radius:50%;background:#ef4444;flex:none}.hh{display:flex;align-items:center;gap:12px;margin-bottom:12px}.hh h3{margin:0;font-size:17px}.hh .bk{width:30px;height:30px;border-radius:50%;background:var(--v);display:grid;place-items:center;flex:none}.ban{border-radius:14px;padding:18px;color:#fff;background:linear-gradient(135deg,#4466ff,#c04cf5);margin-bottom:10px}.ban small{display:block;font-size:11px;letter-spacing:.06em;opacity:.9}.ban b{display:block;font-size:34px;line-height:1.1}.ban span{font-size:12px;opacity:.9}.nt{background:var(--v);border-radius:14px;padding:10px 14px;margin-bottom:10px;font-size:12px;line-height:1.5}.nt h4{margin:0 0 4px;font-size:13px}.nt p{margin:6px 0 2px;color:#8b7cff;font-weight:600}
 .sub{display:block;font-size:11px;color:var(--mut)}
 .hot{outline:2px solid #ffd54a;outline-offset:2px;animation:p 1.1s infinite;cursor:pointer}
 @keyframes p{50%{outline-offset:6px;outline-color:transparent}}
@@ -140,6 +142,9 @@ const pl=(a,on,h)=>`<div class="pl"${h?` data-h="${h}"`:''}>${a.map(x=>`<i${x==o
 const rw=(n,c,h)=>`<div class="r"><span>${n}</span><span${h?` data-h="${h}"`:''}>${c}</span></div>`;
 const side=(on,cl)=>`<div class="side${cl?' cl':''}"><div class="pm" data-h="menu">${sv(cl?'list':'x',15)}<span>Close</span></div>${[['home','Home','home'],['folder','Sections','sez'],['sliders','Settings','imp']].map(x=>`<div class="it${x[2]==on?' on':''}" data-h="n_${x[2]}">${sv(x[0],16)}<span>${x[1]}</span></div>`).join('')}<div class="sp"></div><div class="it${on=='not'?' on':''}" data-h="n_not">${sv('bell',16)}<span>Notifications</span></div><div class="it">${sv('book',16)}<span>Guide</span></div><div class="it" data-h="segn">${sv('file',16)}<span>Report</span></div></div>`;
 const appw=(t,b,on,cl)=>`<div class="win app sd"><div class="tb"><span>${IM}${t}</span>${WC()}</div><div class="shell">${side(on||'home',cl)}<div class="main"><div class="bd">${b}</div></div></div></div>`;
+const mr=(ic,c,t,sb,h,dot)=>`<div class="mr"${h?` data-h="${h}"`:''}><i style="background:${c}">${sv(ic,16)}</i><div><b>${t}</b><small>${sb}</small></div>${dot?'<span class="rd"></span>':''}<em>${sv('fwd',14)}</em></div>`;
+const mg=x=>`<div class="mg">${x}</div>`;
+const hh=t=>`<div class="hh"><span class="bk" data-h="indietro">${sv('back',16)}</span><h3>${t}</h3></div>`;
 const appi=(t,b)=>appw(t,b,'imp');
 const av=(t,w,o)=>{o=o||{};return appw('Registratore Azioni',`<div class="l">Project name</div><div class="f" data-h="nome">Packet Tracer lesson</div><div class="l">Quality</div>${pl(['Minimal','Light','Normal','Sharp'],'Normal')}<div class="l">What to record</div><div class="b" data-h="app">${t} ›</div><div class="l">Section</div><div class="b" data-h="sez">${o.sz||'Networks'} ›</div><div class="b p" data-h="avvia" style="margin-top:6px">Start recording</div>${o.vm?'<div class="b" data-h="avv">Start advanced recording</div>':''}${w?'<div class="rm" data-h="prom">Typed text is off: steps show dots only</div>':''}<div class="l" style="text-align:center;margin-top:6px">F10 pause · F9 stop</div>`,'home',o.cl)};
 const sezc=(n,q,c,h)=>`<div class="cd"${h?` data-h="${h}"`:''}><i style="background:${c}"></i><b>${n}</b><small>${q}</small></div>`;
@@ -168,9 +173,14 @@ sezioni:appw('Sections',`<h3 style="margin:0">Sections</h3><div class="l">Group 
 nuovasez:appw('New section',`<div class="l">Name</div><div class="f">Operating systems</div><div class="l">Color</div><div class="dots"><i style="background:#3d6fff"></i><i style="background:#f59e0b"></i><i style="background:#22c55e" class="on"></i><i style="background:#ec4899"></i><i style="background:#a855f7"></i></div><div class="b p" data-h="salva">Save</div>`,'sez'),
 scegli:appw('Choose the section',`<div class="l">The new recording will be saved in this section.</div>${li([['No section','1'],['Networks','4'],['Security','0']],1)}<div class="row" style="margin-top:8px"><div class="b p" data-h="sc">Choose</div><div class="b">+ New section</div></div>`,'home'),
 rec4:bar(7,pn(['7 · Screen changed','6 · Left click on Add','5 · Screen changed'])),
-imp:appi('Settings',rw('Projects folder','Change…')+rw('Theme','Dark · Light','tema')+rw('Hide bar','Yes · No')+rw('Typed text','Yes · No','dig')+rw('Compression','MozJPEG · 30 ›','comp')+`<div class="r"><span>Advanced mode<small class="sub">Adds “Start advanced recording”</small></span><span data-h="vm">Yes · No</span></div>`+rw('Notify me of new versions','Yes · No')+rw('Also with a pop-up','Yes · No')+rw('Notify me of possible errors','Yes · No','avvisi')+rw('Backups to keep','5 · 10 · 20 · 50')+rw('Deleted backups','Manage ›','bk')+rw('Interactive demo','Open ›','demo')+`<div class="r"><span>Window<small class="sub">Size, position and menu as at the start.</small></span><span data-h="fin">Reset</span></div>`+rw('Language','English ⌄','ling')),
-impdig:appi('Settings',rw('Theme','Dark · Light')+rw('Hide bar','Yes · No')+`<div class="cf"><b>Typed text</b><p class="av">If you turn it off, the letters you type are not saved: steps and “Search” will only show dots (•••), and they can't be recovered later.</p><div class="row"><span class="b p">Cancel</span><span class="b" data-h="sidig">Yes, don't record</span></div></div>`+rw('Compression','MozJPEG · 30 ›')),
-impoff:appi('Settings',rw('Theme','Dark · Light')+rw('Hide bar','Yes · No')+`<div class="r"><span>Typed text<small class="er">Instead of letters: •••</small></span><span>Yes · No</span></div>`+rw('Compression','MozJPEG · 30 ›')),
+imp:appi('Settings',`<h3 style="margin:0 0 10px;font-size:20px">Settings</h3>`+mg(mr('archive','#4f5bff','Software update','New version 3.1 available','agg',1))+mg(mr('target','#ff5a4d','Recording','Typed text, bar, advanced mode','reg')+mr('image','#a855f7','Image quality','MozJPEG · 30','comp'))+mg(mr('sliders','#f0507a','Appearance and language','Dark · English','asp')+mr('folder','#f59e0b','Folders and backups','Projects, backups, deleted','cart')+mr('bell','#f5a50b','Notifications and alerts','New versions and possible errors','avv'))+mg(mr('play','#3d9bff','Interactive demo','Opens in the browser','demo'))),
+impreg:appi('Settings',hh('Recording')+rw('Typed text','Yes · No','dig')+rw('Hide bar','Yes · No')+`<div class="r"><span>Advanced mode<small class="sub">Adds “Start advanced recording”</small></span><span data-h="vm">Yes · No</span></div>`),
+impasp:appi('Settings',hh('Appearance and language')+rw('Theme','Dark · Light','tema')+rw('Language','English ⌄','ling')+`<div class="r"><span>Window<small class="sub">Size, position and menu as at the start.</small></span><span data-h="fin">Reset</span></div>`),
+impcart:appi('Settings',hh('Folders and backups')+rw('Projects folder','Change…')+rw('Backups to keep','5 · 10 · 20 · 50')+rw('Deleted backups','Manage ›','bk')),
+impavv:appi('Settings',hh('Notifications and alerts')+rw('Notify me of new versions','Yes · No')+rw('Also with a pop-up','Yes · No')+rw('Notify me of possible errors','Yes · No','avvisi')),
+impagg:appi('Settings',hh('Software update')+`<div class="ban"><small>NEW VERSION</small><b>3.1</b><span>You have 3.0 · stable version</span></div><div class="nt"><h4>What is new</h4><p>Version 3.1</p>• New grouped Settings page<br>• Fixed a mouse hover error<p>Version 3.0</p>• MozJPEG as the starting method</div><div class="row"><div class="b p" data-h="scar">Download now</div><div class="b">Later</div></div><div class="l" style="text-align:center;margin-top:8px">Skip this version</div>`),
+impdig:appi('Settings',hh('Recording')+`<div class="cf"><b>Typed text</b><p class="av">If you turn it off, the letters you type are not saved: steps and “Search” will only show dots (•••), and they can't be recovered later.</p><div class="row"><span class="b p">Cancel</span><span class="b" data-h="sidig">Yes, don't record</span></div></div>`+rw('Hide bar','Yes · No')),
+impoff:appi('Settings',hh('Recording')+`<div class="r"><span>Typed text<small class="er">Instead of letters: •••</small></span><span>Yes · No</span></div>`+rw('Hide bar','Yes · No')),
 bk:appi('Deleted backups',`${li([['Packet Tracer lesson','cancelled · 24 steps · 3.1 MB'],['Router backup','saved as a copy · 12 steps']],0)}<div class="row" style="margin-top:8px"><div class="b" data-h="rip">Restore</div><div class="b">Open</div><div class="b" data-h="el">Delete</div></div>`),
 winr:ext('Run',`<p>Type the name of a program, folder or document.</p><div class="f" style="background:#fff;color:#1b2740;border-color:#cfd6e6">%APPDATA%\\RegistratoreAzioni</div><p style="text-align:right"><span class="b p" data-h="okr">OK</span></p>`),
 expl:ext('RegistratoreAzioni',`<div class="li" style="color:#1b2740;background:#eef1f8" data-h="cfg">config.json<small>Right-click › Open with › Notepad</small></div><div class="li" style="color:#1b2740;background:#eef1f8">log.txt</div>`),
@@ -192,7 +202,7 @@ const T=[
 ['app','scegli','Choose the program','Pick it from the list (Refresh list if you opened it afterwards), then Choose.'],
 ['avvio2','avvia','Only that program','Clicks and keys made elsewhere are ignored. The screenshot stays full screen.']]],
 ['macchine-virtuali','Advanced recording',[
-['imp','vm','Turn on the mode','In Settings, Advanced mode › Yes. It is off by default: it is only for people who record virtual machines or screens that change on their own.'],
+['impreg','vm','Turn on the mode','In Settings, Advanced mode › Yes. It is off by default: it is only for people who record virtual machines or screens that change on their own.'],
 ['avviovm','avv','Start advanced recording','A second button appears under Start recording. It records as usual and also watches the screen. It respects What to record.'],
 ['rec4','sch','Screen changed','When the screen changes and then settles, it saves a “Screen changed” step, even without a click: with a virtual machine, which captures the mouse and keyboard, clicks never reach Windows but screen changes do.']]],
 ['barretta','Bar and colors',[
@@ -221,30 +231,32 @@ const T=[
 ['prog','ripr','Resume','Keeps recording in the same project, even on another day: new steps go at the end.'],
 ['prog','exp','Export single file','A single HTML with the images inside, to send as an attachment. It starts from the saved project.']]],
 ['backup','Backups',[
-['imp','bk','Manage','In Settings, Deleted backups › Manage: everything you cancel ends up here.'],
+['impcart','bk','Manage','In Settings, Deleted backups › Manage: everything you cancel ends up here.'],
 ['bk','rip','Restore','Puts the backup back among the projects, with _2, _3… if the name already exists.'],
 ['bk','el','Delete','Deletes forever. The first click asks for confirmation, the second deletes.']]],
 ['impostazioni','Settings',[
-['imp','tema','Theme and bar','Dark or light (applies to the HTML pages too). Hide bar keeps it out of the screenshots.'],
-['imp','dig','Typed text','With Yes the letters you type end up in the steps. With No there are dots in their place: handy with passwords.'],
+['imp','reg','Settings in groups','Each group has its own icon: Software update, Recording, Image quality, Appearance and language, Folders and backups, Notifications and alerts, Demo. One click opens the page, which slides in from the right; the round arrow at the top left (or Esc) goes back.'],
+['impreg','dig','Typed text','With Yes the letters you type end up in the steps. With No there are dots in their place: handy with passwords.'],
 ['impdig','sidig','Warning before turning it off','If you press No a warning appears: afterwards the texts are gone and cannot be recovered. Confirm with Yes, don\'t record, or press Cancel.'],
-['impoff','_','It stays written','As long as it is off, in Settings under the row you see “Instead of letters: •••”.'],
+['impoff','_','It stays written','As long as it is off, on the Recording page under the row you see “Instead of letters: •••”.'],
 ['avviodig','prom','Reminder','On the start screen too a red note stays, so you don\'t forget. One click and you are back in Settings.'],
-['imp','comp','Compression','MozJPEG: lighter images. For small text: size 100%, quality 25–30, 4:4:4.'],
+['imp','comp','Image quality','MozJPEG: lighter images. For small text: size 100%, quality 25–30, 4:4:4.'],
+['impasp','tema','Appearance and language','Dark or light (applies to the HTML pages too), language and window reset.'],
+['impagg','scar','Software update','When a newer stable version is out, you see here what changes compared with yours. Download now opens the version page; Later closes; Skip this version will not offer it again.'],
 ['imp','demo','Demo','From here you can reopen this demo whenever you like.']]],
 ['notifiche','Welcome, notifications, language',[
 ['benv','inizia','Welcome','The first time, a welcome appears in a normal window (you can move and enlarge it). From here: Start recording, the demo or the guide.'],
 ['benv','lingua','Language','Choose Italiano or English: it changes at once. Later you can change it in Settings › Language.'],
 ['notif','agg','Notifications','Above Guide and Report. It collects new versions and “Possible error found”; the red dot says how many there are.'],
 ['notif','canc','Remove notifications','The × removes one notification, Clear all empties the list. The logs are never touched.'],
-['imp','avvisi','Choose the alerts','In Settings: new versions, also with a pop-up, possible errors. Each one can be turned off on its own.'],
-['imp','ling','Change language','Language › Italiano or English, at any time.'],
+['impavv','avvisi','Choose the alerts','In Settings: new versions, also with a pop-up, possible errors. Each one can be turned off on its own.'],
+['impasp','ling','Change language','Language › Italiano or English, at any time.'],
 ['avvio','segn','Report','Creates a report on the Desktop (no screenshots, no typed text) and opens the email. If the computer has no mail program, the program copies the address: send the file yourself.']]],
 ['finestra','Window and menu',[
 ['avvio','menu','Side menu','The button at the top of the sidebar closes it, leaving only the icons.'],
 ['avvioc','menu','Closed bar','With only the icons there is more room. The same button opens it again.'],
 ['avvio','_','Resizable window','You can widen it or make it full screen. Sections, the list of recordings and the section picker use all the space; Home and Settings stay centered.'],
-['imp','fin','Reset window','In Settings, Window › Reset brings size, position and menu back as at the start, without touching the other settings.']]],
+['impasp','fin','Reset window','In Settings, Window › Reset brings size, position and menu back as at the start, without touching the other settings.']]],
 ['avanzate','Advanced',[
 ['winr','okr','Open the folder','Press Win+R, type %APPDATA%\\RegistratoreAzioni and press OK (with the program closed).'],
 ['expl','cfg','config.json','Right-click config.json › Open with › Notepad.'],
@@ -260,7 +272,7 @@ const ic=k=>k=='img'?IM:sv(k,18);
 const SA={smart:['sm','Windows Security',1],smart2:['sm','Windows Security',1],
 avvio:['reg','Registratore Azioni'],benv:['reg','Registratore Azioni'],notif:['reg','Notifications'],sposta:['reg','Move to…'],avvio2:['reg','Registratore Azioni'],avviodig:['reg','Registratore Azioni'],app:['reg','What to record'],fine:['reg','Registratore Azioni'],
 rec:['reg','Registratore Azioni',0,1],rec2:['reg','Registratore Azioni',0,1],rec3:['reg','Registratore Azioni',0,1],
-prog:['reg','Networks'],sezioni:['reg','Sections'],nuovasez:['reg','New section'],scegli:['reg','Choose the section'],avviovm:['reg','Registratore Azioni'],avvioc:['reg','Registratore Azioni'],rec4:['reg','Registratore Azioni',0,1],imp:['reg','Settings'],impdig:['reg','Settings'],impoff:['reg','Settings'],bk:['reg','Deleted backups'],
+prog:['reg','Networks'],sezioni:['reg','Sections'],nuovasez:['reg','New section'],scegli:['reg','Choose the section'],avviovm:['reg','Registratore Azioni'],avvioc:['reg','Registratore Azioni'],rec4:['reg','Registratore Azioni',0,1],imp:['reg','Settings'],impreg:['reg','Settings'],impasp:['reg','Settings'],impcart:['reg','Settings'],impavv:['reg','Settings'],impagg:['reg','Settings'],impdig:['reg','Settings'],impoff:['reg','Settings'],bk:['reg','Deleted backups'],
 shot:['shot','Step screenshot'],web:['br','Packet Tracer lesson'],web2:['br','Packet Tracer lesson'],trova:['br','Packet Tracer lesson'],pop:['br','Packet Tracer lesson'],
 winr:['run','Run',1],expl:['ex','RegistratoreAzioni'],note:['np','config.json - Notepad']};
 /* programmi già aperti dietro, che compaiono nella barra senza prendere il primo piano */
@@ -300,7 +312,7 @@ function render(sc,h){const[id,title,tr,bar]=SA[sc];
 (BG[sc]||[]).forEach(b=>{if(!gw(b)){const w=mk(b,BGT[b]);w.el.innerHTML=S[b];fc(b)}});
 const w=mk(id,title,tr,bar);w.el.innerHTML=S[sc];fc(id);
 WM.l.filter(x=>x.tr&&x.id!=id).forEach(x=>cl(x.id));
-const e=w.el.querySelector('[data-h="'+h+'"]');if(e)e.classList.add('hot')}
+const e=w.el.querySelector('[data-h="'+h+'"]');if(e){e.classList.add('hot');setTimeout(()=>{try{const c=e.getBoundingClientRect();if(c.top<0||c.bottom>innerHeight-60||c.left<0||c.right>innerWidth)e.scrollIntoView({block:'center',inline:'nearest',behavior:'smooth'})}catch(x){}},120)}}
 function reset(){WM.l.filter(w=>w.id!='gd').forEach(w=>w.el.remove());WM.l=WM.l.filter(w=>w.id=='gd');WM.act=WM.l.length?'gd':null;const st=$('#st');st.style.minHeight='';delete st.dataset.h;sync()}
 /* clic sulla barra: porta in primo piano; se è già in primo piano la riduce a icona (come Windows) */
 $('#apps').onclick=e=>{const b=e.target.closest('.ta');if(!b)return;cm();const w=gw(b.dataset.t);if(w.min||WM.act!=w.id)fc(w.id);else mn(w.id)};

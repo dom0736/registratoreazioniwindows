@@ -67,6 +67,7 @@ body{margin:0;font:15px/1.55 "Segoe UI",system-ui,sans-serif;color:#fff;backgrou
 .row{display:flex;gap:8px}.row .b{flex:1}
 .bar{width:340px;max-width:100%;border-radius:20px;background:#161f2d;color:#f4f7fb;padding:6px 10px;box-shadow:0 14px 40px rgba(0,0,0,.45);animation:in .25s;position:relative;font-size:12px}
 .bar>div{display:flex;align-items:center;gap:8px;height:28px}.bar b{flex:1}
+.aw.bar{background:none;padding:0;box-shadow:none;border-radius:0;animation:none;font-size:inherit}.aw.bar>.bar{display:block;height:auto;gap:0}
 .dot{width:12px;height:12px;border-radius:50%;background:#ff4d5a}.dot.o{background:#ffb020}
 .c{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.13);display:grid;place-items:center;font-size:11px}
 .bar .pn{display:block;height:auto;margin-top:8px;border-top:1px solid #3a4a62;padding-top:6px}.pn p{margin:0;display:flex;justify-content:space-between;align-items:center;padding:4px 2px}
@@ -115,6 +116,7 @@ pre{margin:0;font:13px/1.7 Consolas,monospace}mark{background:none;color:inherit
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}.cd{padding:12px;border-radius:12px;background:var(--card);border:1px solid var(--cb);font-size:12.5px}.cd b{display:block}.cd small{color:var(--mut)}.cd i{display:block;width:24px;height:17px;border-radius:4px;margin-bottom:8px}.cd.nw{background:none;border-style:dashed;text-align:center;color:var(--mut);display:grid;place-items:center}
 .lst{display:flex;gap:8px;margin:8px 0}.lst>div:first-child{width:36%}.lst .cr{flex:1;padding:10px;border-radius:12px;background:var(--card);border:1px solid var(--cb);font-size:12px;line-height:1.7}.lst .pv{position:relative;height:64px;border-radius:8px;background:rgba(127,140,170,.25);margin-bottom:6px}.lst .pv u{position:absolute;left:34%;top:30%;width:46px;height:20px;border:3px solid #ef4444;border-radius:6px}.lst .cr span{color:var(--mut);display:inline-block;width:52px}
 .dots{display:flex;gap:10px;margin:8px 0 14px}.dots i{width:26px;height:26px;border-radius:50%}.dots i.on{outline:3px solid #fff;outline-offset:2px}
+.mg{background:var(--v);border-radius:14px;padding:2px 12px;margin-bottom:10px}.mr{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--cb)}.mg .mr:last-child{border-bottom:0}.mr>i{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:#fff;flex:none}.mr>div{flex:1;min-width:0}.mr b{display:block;font-weight:500;font-size:13px}.mr small{display:block;font-size:11px;color:var(--mut)}.mr>em{font-style:normal;color:var(--mut)}.mr .rd{width:8px;height:8px;border-radius:50%;background:#ef4444;flex:none}.hh{display:flex;align-items:center;gap:12px;margin-bottom:12px}.hh h3{margin:0;font-size:17px}.hh .bk{width:30px;height:30px;border-radius:50%;background:var(--v);display:grid;place-items:center;flex:none}.ban{border-radius:14px;padding:18px;color:#fff;background:linear-gradient(135deg,#4466ff,#c04cf5);margin-bottom:10px}.ban small{display:block;font-size:11px;letter-spacing:.06em;opacity:.9}.ban b{display:block;font-size:34px;line-height:1.1}.ban span{font-size:12px;opacity:.9}.nt{background:var(--v);border-radius:14px;padding:10px 14px;margin-bottom:10px;font-size:12px;line-height:1.5}.nt h4{margin:0 0 4px;font-size:13px}.nt p{margin:6px 0 2px;color:#8b7cff;font-weight:600}
 .sub{display:block;font-size:11px;color:var(--mut)}
 .hot{outline:2px solid #ffd54a;outline-offset:2px;animation:p 1.1s infinite;cursor:pointer}
 @keyframes p{50%{outline-offset:6px;outline-color:transparent}}
@@ -140,6 +142,9 @@ const pl=(a,on,h)=>`<div class="pl"${h?` data-h="${h}"`:''}>${a.map(x=>`<i${x==o
 const rw=(n,c,h)=>`<div class="r"><span>${n}</span><span${h?` data-h="${h}"`:''}>${c}</span></div>`;
 const side=(on,cl)=>`<div class="side${cl?' cl':''}"><div class="pm" data-h="menu">${sv(cl?'list':'x',15)}<span>Chiudi</span></div>${[['home','Home','home'],['folder','Sezioni','sez'],['sliders','Impostazioni','imp']].map(x=>`<div class="it${x[2]==on?' on':''}" data-h="n_${x[2]}">${sv(x[0],16)}<span>${x[1]}</span></div>`).join('')}<div class="sp"></div><div class="it${on=='not'?' on':''}" data-h="n_not">${sv('bell',16)}<span>Notifiche</span></div><div class="it">${sv('book',16)}<span>Guida</span></div><div class="it" data-h="segn">${sv('file',16)}<span>Segnala</span></div></div>`;
 const appw=(t,b,on,cl)=>`<div class="win app sd"><div class="tb"><span>${IM}${t}</span>${WC()}</div><div class="shell">${side(on||'home',cl)}<div class="main"><div class="bd">${b}</div></div></div></div>`;
+const mr=(ic,c,t,sb,h,dot)=>`<div class="mr"${h?` data-h="${h}"`:''}><i style="background:${c}">${sv(ic,16)}</i><div><b>${t}</b><small>${sb}</small></div>${dot?'<span class="rd"></span>':''}<em>${sv('fwd',14)}</em></div>`;
+const mg=x=>`<div class="mg">${x}</div>`;
+const hh=t=>`<div class="hh"><span class="bk" data-h="indietro">${sv('back',16)}</span><h3>${t}</h3></div>`;
 const appi=(t,b)=>appw(t,b,'imp');
 const av=(t,w,o)=>{o=o||{};return appw('Registratore Azioni',`<div class="l">Nome del progetto</div><div class="f" data-h="nome">Lezione Packet Tracer</div><div class="l">Qualità</div>${pl(['Minima','Leggera','Normale','Nitida'],'Normale')}<div class="l">Cosa registrare</div><div class="b" data-h="app">${t} ›</div><div class="l">Sezione</div><div class="b" data-h="sez">${o.sz||'Reti'} ›</div><div class="b p" data-h="avvia" style="margin-top:6px">Avvia registrazione</div>${o.vm?'<div class="b" data-h="avv">Avvia registrazione avanzata</div>':''}${w?'<div class="rm" data-h="prom">Testo digitato spento: nei passi solo pallini</div>':''}<div class="l" style="text-align:center;margin-top:6px">F10 pausa · F9 fine</div>`,'home',o.cl)};
 const sezc=(n,q,c,h)=>`<div class="cd"${h?` data-h="${h}"`:''}><i style="background:${c}"></i><b>${n}</b><small>${q}</small></div>`;
@@ -168,9 +173,14 @@ sezioni:appw('Sezioni',`<h3 style="margin:0">Sezioni</h3><div class="l">Raggrupp
 nuovasez:appw('Nuova sezione',`<div class="l">Nome</div><div class="f">Sistemi operativi</div><div class="l">Colore</div><div class="dots"><i style="background:#3d6fff"></i><i style="background:#f59e0b"></i><i style="background:#22c55e" class="on"></i><i style="background:#ec4899"></i><i style="background:#a855f7"></i></div><div class="b p" data-h="salva">Salva</div>`,'sez'),
 scegli:appw('Scegli la sezione',`<div class="l">La nuova registrazione verrà salvata in questa sezione.</div>${li([['Nessuna sezione','1'],['Reti','4'],['Sicurezza','0']],1)}<div class="row" style="margin-top:8px"><div class="b p" data-h="sc">Scegli</div><div class="b">+ Nuova sezione</div></div>`,'home'),
 rec4:bar(7,pn(['7 · Schermata cambiata','6 · Clic su Aggiungi','5 · Schermata cambiata'])),
-imp:appi('Impostazioni',rw('Cartella dei progetti','Cambia…')+rw('Tema','Scuro · Chiaro','tema')+rw('Nascondi barra','Sì · No')+rw('Testo digitato','Sì · No','dig')+rw('Compressione','MozJPEG · 30 ›','comp')+`<div class="r"><span>Modalità avanzata<small class="sub">Aggiunge «Avvia registrazione avanzata»</small></span><span data-h="vm">Sì · No</span></div>`+rw('Avvisami delle nuove versioni','Sì · No')+rw('Anche con una finestrella','Sì · No')+rw('Avvisami dei possibili errori','Sì · No','avvisi')+rw('Backup da tenere','5 · 10 · 20 · 50')+rw('Backup cancellati','Gestisci ›','bk')+rw('Demo interattiva','Apri ›','demo')+`<div class="r"><span>Finestra<small class="sub">Dimensione, posizione e menu come all’inizio.</small></span><span data-h="fin">Reimposta</span></div>`+rw('Lingua','Italiano ⌄','ling')),
-impdig:appi('Impostazioni',rw('Tema','Scuro · Chiaro')+rw('Nascondi barra','Sì · No')+`<div class="cf"><b>Testo digitato</b><p class="av">Se lo spegni, le lettere che digiti non vengono salvate: nei passi e in «Cerca» ci saranno solo pallini (•••) e dopo non si potranno più recuperare.</p><div class="row"><span class="b p">Annulla</span><span class="b" data-h="sidig">Sì, non registrare</span></div></div>`+rw('Compressione','MozJPEG · 30 ›')),
-impoff:appi('Impostazioni',rw('Tema','Scuro · Chiaro')+rw('Nascondi barra','Sì · No')+`<div class="r"><span>Testo digitato<small class="er">Al posto delle lettere: •••</small></span><span>Sì · No</span></div>`+rw('Compressione','MozJPEG · 30 ›')),
+imp:appi('Impostazioni',`<h3 style="margin:0 0 10px;font-size:20px">Impostazioni</h3>`+mg(mr('archive','#4f5bff','Aggiornamento software','Nuova versione 3.1 disponibile','agg',1))+mg(mr('target','#ff5a4d','Registrazione','Testo digitato, barra, modalità avanzata','reg')+mr('image','#a855f7','Qualità delle immagini','MozJPEG · 30','comp'))+mg(mr('sliders','#f0507a','Aspetto e lingua','Scuro · Italiano','asp')+mr('folder','#f59e0b','Cartelle e backup','Progetti, backup, cancellati','cart')+mr('bell','#f5a50b','Notifiche e avvisi','Nuove versioni e possibili errori','avv'))+mg(mr('play','#3d9bff','Demo interattiva','Si apre nel browser','demo'))),
+impreg:appi('Impostazioni',hh('Registrazione')+rw('Testo digitato','Sì · No','dig')+rw('Nascondi barra','Sì · No')+`<div class="r"><span>Modalità avanzata<small class="sub">Aggiunge «Avvia registrazione avanzata»</small></span><span data-h="vm">Sì · No</span></div>`),
+impasp:appi('Impostazioni',hh('Aspetto e lingua')+rw('Tema','Scuro · Chiaro','tema')+rw('Lingua','Italiano ⌄','ling')+`<div class="r"><span>Finestra<small class="sub">Dimensione, posizione e menu come all’inizio.</small></span><span data-h="fin">Reimposta</span></div>`),
+impcart:appi('Impostazioni',hh('Cartelle e backup')+rw('Cartella dei progetti','Cambia…')+rw('Backup da tenere','5 · 10 · 20 · 50')+rw('Backup cancellati','Gestisci ›','bk')),
+impavv:appi('Impostazioni',hh('Notifiche e avvisi')+rw('Avvisami delle nuove versioni','Sì · No')+rw('Anche con una finestrella','Sì · No')+rw('Avvisami dei possibili errori','Sì · No','avvisi')),
+impagg:appi('Impostazioni',hh('Aggiornamento software')+`<div class="ban"><small>NUOVA VERSIONE</small><b>3.1</b><span>Hai la 3.0 · versione stabile</span></div><div class="nt"><h4>Cosa cambia</h4><p>Versione 3.1</p>• Nuova pagina Impostazioni a gruppi<br>• Corretto un errore con il mouse<p>Versione 3.0</p>• MozJPEG di partenza</div><div class="row"><div class="b p" data-h="scar">Scarica ora</div><div class="b">Più tardi</div></div><div class="l" style="text-align:center;margin-top:8px">Salta questa versione</div>`),
+impdig:appi('Impostazioni',hh('Registrazione')+`<div class="cf"><b>Testo digitato</b><p class="av">Se lo spegni, le lettere che digiti non vengono salvate: nei passi e in «Cerca» ci saranno solo pallini (•••) e dopo non si potranno più recuperare.</p><div class="row"><span class="b p">Annulla</span><span class="b" data-h="sidig">Sì, non registrare</span></div></div>`+rw('Nascondi barra','Sì · No')),
+impoff:appi('Impostazioni',hh('Registrazione')+`<div class="r"><span>Testo digitato<small class="er">Al posto delle lettere: •••</small></span><span>Sì · No</span></div>`+rw('Nascondi barra','Sì · No')),
 bk:appi('Backup cancellati',`${li([['Lezione Packet Tracer','annullata · 24 passi · 3,1 MB'],['Backup router','salvata come copia · 12 passi']],0)}<div class="row" style="margin-top:8px"><div class="b" data-h="rip">Ripristina</div><div class="b">Apri</div><div class="b" data-h="el">Elimina</div></div>`),
 winr:ext('Esegui',`<p>Scrivi il nome di un programma, cartella o documento.</p><div class="f" style="background:#fff;color:#1b2740;border-color:#cfd6e6">%APPDATA%\\RegistratoreAzioni</div><p style="text-align:right"><span class="b p" data-h="okr">OK</span></p>`),
 expl:ext('RegistratoreAzioni',`<div class="li" style="color:#1b2740;background:#eef1f8" data-h="cfg">config.json<small>Clic destro › Apri con › Blocco note</small></div><div class="li" style="color:#1b2740;background:#eef1f8">log.txt</div>`),
@@ -192,7 +202,7 @@ const T=[
 ['app','scegli','Scegli il programma','Seleziona dall’elenco (Aggiorna elenco se l’hai aperto dopo), poi Scegli.'],
 ['avvio2','avvia','Solo quel programma','Clic e tasti fatti altrove vengono ignorati. Lo screenshot resta a schermo intero.']]],
 ['macchine-virtuali','Registrazione avanzata',[
-['imp','vm','Accendi la modalità','In Impostazioni, Modalità avanzata › Sì. È spenta di default: serve solo a chi registra macchine virtuali o schermate che cambiano da sole.'],
+['impreg','vm','Accendi la modalità','In Impostazioni, Modalità avanzata › Sì. È spenta di default: serve solo a chi registra macchine virtuali o schermate che cambiano da sole.'],
 ['avviovm','avv','Avvia registrazione avanzata','Sotto Avvia registrazione compare un secondo pulsante. Registra come sempre e in più guarda lo schermo. Rispetta Cosa registrare.'],
 ['rec4','sch','Schermata cambiata','Quando lo schermo cambia e poi si ferma salva un passo «Schermata cambiata», anche senza clic: con una macchina virtuale, che prende mouse e tastiera, i clic non arrivano a Windows ma i cambi di schermo sì.']]],
 ['barretta','Barretta e colori',[
@@ -221,30 +231,32 @@ const T=[
 ['prog','ripr','Riprendi','Continua a registrare nello stesso progetto, anche un altro giorno: i nuovi passi vanno in fondo.'],
 ['prog','exp','Esporta file unico','Un solo HTML con le immagini dentro, da mandare come allegato. Parte dal progetto salvato.']]],
 ['backup','Backup',[
-['imp','bk','Gestisci','In Impostazioni, Backup cancellati › Gestisci: qui finisce tutto ciò che annulli.'],
+['impcart','bk','Gestisci','In Impostazioni, Backup cancellati › Gestisci: qui finisce tutto ciò che annulli.'],
 ['bk','rip','Ripristina','Rimette il backup tra i progetti, con _2, _3… se il nome esiste già.'],
 ['bk','el','Elimina','Cancella per sempre. Il primo clic chiede conferma, il secondo elimina.']]],
 ['impostazioni','Impostazioni',[
-['imp','tema','Tema e barra','Scuro o chiaro (vale anche per le pagine HTML). Nascondi barra la esclude dagli screenshot.'],
-['imp','dig','Testo digitato','Con Sì le lettere che scrivi finiscono nei passi. Con No al loro posto ci sono dei pallini: utile con le password.'],
+['imp','reg','Impostazioni a gruppi','Ogni gruppo ha la sua icona: Aggiornamento software, Registrazione, Qualità delle immagini, Aspetto e lingua, Cartelle e backup, Notifiche e avvisi, Demo. Un clic apre la pagina, che scorre da destra; la freccia rotonda in alto a sinistra (o Esc) torna indietro.'],
+['impreg','dig','Testo digitato','Con Sì le lettere che scrivi finiscono nei passi. Con No al loro posto ci sono dei pallini: utile con le password.'],
 ['impdig','sidig','Avviso prima di spegnere','Se premi No compare un avviso: dopo i testi non ci sono più e non si recuperano. Confermi con Sì, non registrare, oppure Annulla.'],
-['impoff','_','Resta scritto','Finché è spento, in Impostazioni sotto la riga compare «Al posto delle lettere: •••».'],
+['impoff','_','Resta scritto','Finché è spento, nella pagina Registrazione sotto la riga compare «Al posto delle lettere: •••».'],
 ['avviodig','prom','Promemoria','Anche nella schermata iniziale resta una scritta rossa, così non te ne dimentichi. Un clic e torni alle Impostazioni.'],
-['imp','comp','Compressione','MozJPEG: immagini più leggere. Per testi piccoli: dimensione 100%, qualità 25–30, 4:4:4.'],
+['imp','comp','Qualità delle immagini','MozJPEG: immagini più leggere. Per testi piccoli: dimensione 100%, qualità 25–30, 4:4:4.'],
+['impasp','tema','Aspetto e lingua','Scuro o chiaro (vale anche per le pagine HTML), lingua e reimposta finestra.'],
+['impagg','scar','Aggiornamento software','Quando esce una versione stabile più nuova, qui trovi cosa cambia rispetto alla tua. Scarica ora apre la pagina della versione; Più tardi chiude; Salta questa versione non te la ripropone.'],
 ['imp','demo','Demo','Da qui riapri questa demo quando vuoi.']]],
 ['notifiche','Benvenuto, notifiche, lingua',[
 ['benv','inizia','Benvenuto','La prima volta compare un benvenuto in una normale finestra (si sposta e si allarga). Da qui: Inizia a registrare, la demo o la guida.'],
 ['benv','lingua','Lingua','Scegli Italiano o English: cambia subito. Dopo si cambia in Impostazioni › Lingua.'],
 ['notif','agg','Notifiche','Sopra Guida e Segnala. Raccoglie le nuove versioni e «Trovato un possibile errore»; il pallino rosso dice quante sono.'],
 ['notif','canc','Togli le notifiche','La × toglie una notifica, Cancella tutte le svuota. I log non vengono toccati.'],
-['imp','avvisi','Scegli gli avvisi','In Impostazioni: nuove versioni, anche con una finestrella, possibili errori. Ognuno si spegne da solo.'],
-['imp','ling','Cambia lingua','Lingua › Italiano o English, in qualsiasi momento.'],
+['impavv','avvisi','Scegli gli avvisi','In Impostazioni: nuove versioni, anche con una finestrella, possibili errori. Ognuno si spegne da solo.'],
+['impasp','ling','Cambia lingua','Lingua › Italiano o English, in qualsiasi momento.'],
 ['avvio','segn','Segnala','Crea un report sul Desktop (senza screenshot né testo digitato) e apre la mail. Se sul computer non c’è un programma di posta, il programma copia l’indirizzo: manda tu il file.']]],
 ['finestra','Finestra e menu',[
 ['avvio','menu','Menu laterale','Il pulsante in alto nella barra laterale la chiude, lasciando solo le icone.'],
 ['avvioc','menu','Barra chiusa','Con le sole icone resta più spazio. Lo stesso pulsante la riapre.'],
 ['avvio','_','Finestra ridimensionabile','Puoi allargarla o metterla a schermo intero. Sezioni, elenco delle registrazioni e scelta sezione usano tutto lo spazio; Home e Impostazioni restano centrate.'],
-['imp','fin','Reimposta finestra','In Impostazioni, Finestra › Reimposta riporta dimensione, posizione e menu come all’inizio, senza toccare le altre impostazioni.']]],
+['impasp','fin','Reimposta finestra','In Impostazioni, Finestra › Reimposta riporta dimensione, posizione e menu come all’inizio, senza toccare le altre impostazioni.']]],
 ['avanzate','Avanzate',[
 ['winr','okr','Apri la cartella','Premi Win+R, scrivi %APPDATA%\\RegistratoreAzioni e premi OK (con il programma chiuso).'],
 ['expl','cfg','config.json','Clic destro su config.json › Apri con › Blocco note.'],
@@ -260,7 +272,7 @@ const ic=k=>k=='img'?IM:sv(k,18);
 const SA={smart:['sm','Sicurezza di Windows',1],smart2:['sm','Sicurezza di Windows',1],
 avvio:['reg','Registratore Azioni'],benv:['reg','Registratore Azioni'],notif:['reg','Notifiche'],sposta:['reg','Sposta in…'],avvio2:['reg','Registratore Azioni'],avviodig:['reg','Registratore Azioni'],app:['reg','Cosa registrare'],fine:['reg','Registratore Azioni'],
 rec:['reg','Registratore Azioni',0,1],rec2:['reg','Registratore Azioni',0,1],rec3:['reg','Registratore Azioni',0,1],
-prog:['reg','Reti'],sezioni:['reg','Sezioni'],nuovasez:['reg','Nuova sezione'],scegli:['reg','Scegli la sezione'],avviovm:['reg','Registratore Azioni'],avvioc:['reg','Registratore Azioni'],rec4:['reg','Registratore Azioni',0,1],imp:['reg','Impostazioni'],impdig:['reg','Impostazioni'],impoff:['reg','Impostazioni'],bk:['reg','Backup cancellati'],
+prog:['reg','Reti'],sezioni:['reg','Sezioni'],nuovasez:['reg','Nuova sezione'],scegli:['reg','Scegli la sezione'],avviovm:['reg','Registratore Azioni'],avvioc:['reg','Registratore Azioni'],rec4:['reg','Registratore Azioni',0,1],imp:['reg','Impostazioni'],impreg:['reg','Impostazioni'],impasp:['reg','Impostazioni'],impcart:['reg','Impostazioni'],impavv:['reg','Impostazioni'],impagg:['reg','Impostazioni'],impdig:['reg','Impostazioni'],impoff:['reg','Impostazioni'],bk:['reg','Backup cancellati'],
 shot:['shot','Screenshot del passo'],web:['br','Lezione Packet Tracer'],web2:['br','Lezione Packet Tracer'],trova:['br','Lezione Packet Tracer'],pop:['br','Lezione Packet Tracer'],
 winr:['run','Esegui',1],expl:['ex','RegistratoreAzioni'],note:['np','config.json - Blocco note']};
 /* programmi già aperti dietro, che compaiono nella barra senza prendere il primo piano */
@@ -300,7 +312,7 @@ function render(sc,h){const[id,title,tr,bar]=SA[sc];
 (BG[sc]||[]).forEach(b=>{if(!gw(b)){const w=mk(b,BGT[b]);w.el.innerHTML=S[b];fc(b)}});
 const w=mk(id,title,tr,bar);w.el.innerHTML=S[sc];fc(id);
 WM.l.filter(x=>x.tr&&x.id!=id).forEach(x=>cl(x.id));
-const e=w.el.querySelector('[data-h="'+h+'"]');if(e)e.classList.add('hot')}
+const e=w.el.querySelector('[data-h="'+h+'"]');if(e){e.classList.add('hot');setTimeout(()=>{try{const c=e.getBoundingClientRect();if(c.top<0||c.bottom>innerHeight-60||c.left<0||c.right>innerWidth)e.scrollIntoView({block:'center',inline:'nearest',behavior:'smooth'})}catch(x){}},120)}}
 function reset(){WM.l.filter(w=>w.id!='gd').forEach(w=>w.el.remove());WM.l=WM.l.filter(w=>w.id=='gd');WM.act=WM.l.length?'gd':null;const st=$('#st');st.style.minHeight='';delete st.dataset.h;sync()}
 /* clic sulla barra: porta in primo piano; se è già in primo piano la riduce a icona (come Windows) */
 $('#apps').onclick=e=>{const b=e.target.closest('.ta');if(!b)return;cm();const w=gw(b.dataset.t);if(w.min||WM.act!=w.id)fc(w.id);else mn(w.id)};

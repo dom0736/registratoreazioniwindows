@@ -161,6 +161,13 @@ EN = {
     "Nuova versione disponibile": "New version available", "Ricordamelo dopo": "Remind me later",
     "Salta questa versione": "Skip this version", "Disattiva gli avvisi": "Turn off notifications",
     "Avvisi spenti. Li riaccendi in Impostazioni.": "Notifications off. You can turn them back on in Settings.",
+    "Aggiornamento software": "Software update", "Registrazione": "Recording", "Qualità delle immagini": "Image quality",
+    "Aspetto e lingua": "Appearance and language", "Cartelle e backup": "Folders and backups",
+    "Notifiche e avvisi": "Notifications and alerts", "Si apre nel browser": "Opens in the browser",
+    "Testo digitato, barra, modalità avanzata": "Typed text, bar, advanced mode",
+    "Nuove versioni e possibili errori": "New versions and possible errors", "NUOVA VERSIONE": "NEW VERSION",
+    "Sei aggiornato": "You are up to date", "Cosa cambia": "What's new", "Stato": "Status", "Scarica ora": "Download now",
+    "Più tardi": "Later", "Tutte le novità sono nella pagina della versione.": "All the news is on the version page.",
     "Lingua": "Language", "Importa…": "Import…", "Italiano": "Italiano", "English": "English",
     "Scegli la cartella dei progetti": "Choose the projects folder",
     "Non riesco ad aprire la guida nel browser.": "Can't open the guide in the browser.",
@@ -229,6 +236,7 @@ _PATTERNS = [
     ("tutto tranne {*}", "everything except {*}"), ("{} programmi", "{} programs"),
     ("{} pausa   ·   {} fine", "{} pause   ·   {} stop"), ("{}  —  (non aperto)", "{}  —  (not open)"),
     ("MozJPEG · {}   ›", "MozJPEG · {}   ›"), ("Versione {}", "Version {}"),
+    ("Hai la {}  ·  versione stabile", "You have {}  ·  stable version"), ("Ultimo controllo: {*}", "Last check: {*}"),
     ("Nuova versione {} disponibile.", "New version {} available."), ("Nuova versione {} disponibile", "New version {} available"),
     ("Sei aggiornato (versione {}).", "You're up to date (version {})."), ("{}  ·  tu hai la {}", "{}  ·  you have {}"),
     ("Hai la {}. È una versione stabile: scarica il nuovo file e mettilo al posto di quello che usi ora. Le tue registrazioni non si toccano.",
@@ -485,6 +493,7 @@ COL_B = 282                              # seconda colonna dei campi affiancati 
 
 SCENE_ANIMATE = {"avvio", "sezioni", "impostazioni", "progetti", "scegli", "sezione_nome", "app", "backup", "compressione",
                  "notifiche"}
+SLIDE_SEC = 0.30     # durata dello scorrimento delle pagine delle Impostazioni
 ANIM_SEC = 0.20      # durata dell'animazione di entrata
 ANIM_SCARTO = 14     # di quanto sale il contenuto (punti)
 
@@ -749,6 +758,28 @@ def versione_tupla(testo) -> tuple | None:
     return tuple(int(x) for x in m.group(1).split(".")) if m else None
 
 
+def _note_release(lista, mia, fino_a) -> list:
+    """Le novità scritte nelle release stabili più nuove della tua (fino a quella scelta): [[versione, [righe]], …]."""
+    trovate = []
+    for r in lista if isinstance(lista, list) else []:
+        if not isinstance(r, dict) or r.get("draft") or r.get("prerelease"):
+            continue
+        v = versione_tupla(r.get("tag_name"))
+        if v is None or v <= mia or v > fino_a:
+            continue
+        righe = []
+        for riga in str(r.get("body") or "").splitlines():
+            t = re.sub(r"^[\s>#*\-•+]+", "", riga).strip().replace("**", "").replace("`", "")
+            if not t or re.fullmatch(r"\W*" + AGG_PAROLA + r"\W*", t, re.I):
+                continue
+            if re.search(r"SHA-?256|SmartScreen|Exe non firmato|Full Changelog", t, re.I):
+                continue
+            righe.append(t if len(t) <= 130 else t[:127].rstrip() + "…")
+        trovate.append((v, str(r.get("tag_name")).lstrip("vV"), righe[:6]))
+    trovate.sort(reverse=True)
+    return [[ver, righe] for _v, ver, righe in trovate[:3] if righe]
+
+
 def scegli_release(lista, attuale: str = VERSION):
     """Dalla lista delle release di GitHub prende la più nuova che sia stabile e più recente di quella in uso."""
     mia = versione_tupla(attuale) or (0,)
@@ -771,7 +802,7 @@ def scegli_release(lista, attuale: str = VERSION):
     if not url.startswith("https://github.com/"):
         url = f"https://github.com/{GITHUB_REPO}/releases"
     tag = str(r.get("tag_name"))
-    return {"versione": tag.lstrip("vV"), "tag": tag, "url": url}
+    return {"versione": tag.lstrip("vV"), "tag": tag, "url": url, "note": _note_release(lista, mia, migliore[0])}
 
 
 def c_e_programma_posta() -> bool:
@@ -3987,6 +4018,91 @@ def img_icona_benv(nome: str, dim: int, colore=(255, 255, 255)) -> Image.Image:
 
 
 
+def img_icona_imp(nome: str, dim: int, colore=(255, 255, 255)) -> Image.Image:
+    """Icone delle Impostazioni (bianche, dentro il tondo colorato) e frecce di navigazione."""
+    S = 8
+    n = dim * S
+    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    u = n / 24.0
+    col = tuple(colore[:3]) + (255,)
+    sp = max(2, int(round(1.9 * u)))
+
+    def P(*pts):
+        return [(x * u, y * u) for x, y in pts]
+    if nome == "indietro":
+        d.line(P((14.5, 5.5), (8, 12), (14.5, 18.5)), fill=col, width=int(2.2 * u), joint="curve")
+    elif nome == "avanti":
+        d.line(P((9, 5.5), (15.5, 12), (9, 18.5)), fill=col, width=int(2.2 * u), joint="curve")
+    elif nome == "spunta":
+        d.line(P((4.5, 12.5), (9.8, 17.8), (19.5, 6.5)), fill=col, width=int(2.4 * u), joint="curve")
+    elif nome == "agg":    # freccia verso il basso dentro un vassoio
+        d.line(P((12, 3.5), (12, 14.5)), fill=col, width=sp)
+        d.line(P((7.5, 10.5), (12, 15), (16.5, 10.5)), fill=col, width=sp, joint="curve")
+        d.line(P((4.5, 15.5), (4.5, 19.5), (19.5, 19.5), (19.5, 15.5)), fill=col, width=sp, joint="curve")
+    elif nome == "rec":    # pallino di registrazione dentro un cerchio
+        d.ellipse([3.5 * u, 3.5 * u, 20.5 * u, 20.5 * u], outline=col, width=sp)
+        d.ellipse([8 * u, 8 * u, 16 * u, 16 * u], fill=col)
+    elif nome == "img":    # cornice con sole e montagne
+        d.rounded_rectangle([3 * u, 4.5 * u, 21 * u, 19.5 * u], radius=2.6 * u, outline=col, width=sp)
+        d.ellipse([7 * u, 8 * u, 10.2 * u, 11.2 * u], fill=col)
+        d.line(P((3.8, 17), (9.5, 12.5), (13, 15.5), (15.5, 13.2), (20.2, 17.5)), fill=col, width=sp, joint="curve")
+    elif nome == "tema":   # cerchio metà pieno (chiaro/scuro)
+        d.ellipse([3.5 * u, 3.5 * u, 20.5 * u, 20.5 * u], outline=col, width=sp)
+        d.pieslice([3.5 * u, 3.5 * u, 20.5 * u, 20.5 * u], 90, 270, fill=col)
+    elif nome == "cartelle":
+        d.line(P((3, 5.5), (9.5, 5.5), (11.5, 8.5), (21, 8.5), (21, 19.5), (3, 19.5), (3, 5.5)), fill=col, width=sp, joint="curve")
+    elif nome == "avvisi":  # campanella
+        d.line(P((5, 17.5), (7, 15.5), (7, 11), (8.2, 7.8), (10.4, 6.2), (12, 5.8), (13.6, 6.2), (15.8, 7.8), (17, 11),
+                 (17, 15.5), (19, 17.5), (5, 17.5)), fill=col, width=sp, joint="curve")
+        d.line(P((12, 3.6), (12, 5.8)), fill=col, width=sp)
+        d.line(P((10, 20.4), (14, 20.4)), fill=col, width=sp)
+    else:                   # demo: schermo con play
+        d.rounded_rectangle([2.5 * u, 3.5 * u, 21.5 * u, 16.5 * u], radius=2.2 * u, outline=col, width=sp)
+        d.polygon(P((10, 7.3), (15, 10), (10, 12.7)), fill=col)
+        d.line(P((12, 16.5), (12, 20)), fill=col, width=sp)
+        d.line(P((8, 20.2), (16, 20.2)), fill=col, width=sp)
+    return im.resize((dim, dim), Image.Resampling.LANCZOS)
+
+
+def img_pallino_imp(nome: str, dim: int, colori) -> Image.Image:
+    """Tondo con sfumatura diagonale e l'icona bianca al centro (come le righe delle impostazioni del telefono)."""
+    S = 4
+    n = dim * S
+    g = Image.new("RGBA", (n, n))
+    c1, c2 = colori
+    px_ = g.load()
+    for y in range(n):
+        for x in range(n):
+            t = (x + y) / (2.0 * n)
+            px_[x, y] = (int(c1[0] + (c2[0] - c1[0]) * t), int(c1[1] + (c2[1] - c1[1]) * t),
+                         int(c1[2] + (c2[2] - c1[2]) * t), 255)
+    mask = Image.new("L", (n, n), 0)
+    ImageDraw.Draw(mask).ellipse([0, 0, n - 1, n - 1], fill=255)
+    g.putalpha(mask)
+    g = g.resize((dim, dim), Image.Resampling.LANCZOS)
+    ic = img_icona_imp(nome, int(dim * 0.56), (255, 255, 255))
+    g.alpha_composite(ic, ((dim - ic.width) // 2, (dim - ic.height) // 2))
+    return g
+
+
+def img_banner_agg(w: int, h: int, c1, c2) -> Image.Image:
+    """Copertina della pagina «Aggiornamento software»: sfumatura con grandi cerchi morbidi."""
+    S = 2
+    W, H = w * S, h * S
+    base = sfumatura(W, H, [c1, c2], verticale=False).convert("RGBA")
+    luce = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(luce)
+    d.ellipse([W * 0.58, -H * 0.55, W * 1.18, H * 0.85], fill=(255, 255, 255, 46))
+    d.ellipse([W * 0.74, H * 0.18, W * 1.12, H * 1.1], fill=(255, 255, 255, 34))
+    d.ellipse([W * 0.42, H * 0.62, W * 0.7, H * 1.3], fill=(255, 255, 255, 26))
+    luce = luce.filter(ImageFilter.GaussianBlur(H * 0.03))
+    base.alpha_composite(luce)
+    mask = _capa_rr(W, H, int(22 * S), fill=(255, 255, 255, 255)).getchannel("A")
+    base.putalpha(mask)
+    return base.resize((w, h), Image.Resampling.LANCZOS)
+
+
 def icona_nav(nome: str, dim: int, colore) -> Image.Image:
     """Icone a tratto della barra laterale (home, sezioni, impostazioni), disegnate con Pillow."""
     S = 8
@@ -4088,6 +4204,8 @@ TEMI = {
 FONT = ("Segoe UI", 10)
 FONT_B = ("Segoe UI Semibold", 10)
 FONT_T = ("Segoe UI Semibold", 15)
+FONT_T2 = ("Segoe UI Semibold", 17)
+FONT_H1 = ("Segoe UI Semibold", 26)
 FONT_S = ("Segoe UI", 9)
 FONT_SB = ("Segoe UI Semibold", 9)
 
@@ -4235,6 +4353,7 @@ class App:
         self._pop_tok = 0
         self._notifiche = notifiche_carica()
         self._not_pulisci_agg()
+        self._agg_da_notifiche()
         self.root.after(1500, self._not_poll)
         self.root.after(4000, self._agg_avvio)
         self._hover = False
@@ -4327,6 +4446,8 @@ class App:
 
     def _butta_vecchi(self):
         """Toglie i canvas delle schermate già sostituite (e i loro Entry/liste)."""
+        if getattr(self, "_slide_att", False):   # la pagina sta scorrendo: il canvas vecchio serve ancora
+            return
         vecchi, self._vecchi_cv = self._vecchi_cv, []
         for cv, widgets in vecchi:
             for wd in widgets:
@@ -4739,7 +4860,7 @@ class App:
         voce(16, "menu" if chiusa else "x", "Chiudi", self._barra_alterna, h=42, font=FONT_B, pieno=True, destra=True)
 
         voci = (("home", "Home", self._scena_avvio), ("sezioni", "Sezioni", self._scena_sezioni),
-                ("impostazioni", "Impostazioni", self._scena_impostazioni))
+                ("impostazioni", "Impostazioni", lambda: self._scena_impostazioni("hub")))
         for i, (chiave, testo, cmd) in enumerate(voci):
             voce(72 + i * 48, chiave, testo, cmd, on=chiave == attiva)
 
@@ -5425,127 +5546,407 @@ class App:
         self._scena_avvio()
 
     # ---- impostazioni ----
-    def _scena_impostazioni(self):
-        c = self.c
+    def _scena_impostazioni(self, pagina=None):
+        """Impostazioni a gruppi, come sul telefono: in alto l'elenco (con icona, nome e un riassunto), cliccando si
+        apre la pagina del gruppo che scorre da destra. pagina: None = dove sei adesso, «hub» = l'elenco."""
         era_qui = self.scena == "impostazioni"
-        W_, X0, X1 = LARG_PAG, CX + 20, CX + CW - 20   # larghezza finestra, margini interni del riquadro
-        dig_on = bool(self.cfg.get("registra_testo_digitato", True))
-        if not era_qui:
+        prima = getattr(self, "_imp_pagina", None) if era_qui else None
+        if pagina is None:
+            nuova = prima
+        else:
+            nuova = None if pagina == "hub" else pagina
+        cambia = era_qui and nuova != prima
+        self._imp_pagina = nuova
+        if not era_qui or cambia:
             self._dig_conf = False
-        conf = bool(getattr(self, "_dig_conf", False)) and dig_on  # sto chiedendo conferma per spegnere il testo digitato
+            self._imp_y = 0
+        slide = cambia and bool(self.cfg.get("animazioni", True))
+        if slide:
+            self._slide_att = True   # il canvas vecchio resta sotto finché la pagina nuova non ha finito di scorrere
+        vis = self._h_vis()
+        self._scena("impostazioni", LARG_PAG, vis)
+        self.root.title(f"Impostazioni · {APP}")
+        self._pannello_laterale()
+        costruisci = {None: self._imp_hub, "registrazione": self._imp_registrazione, "aspetto": self._imp_aspetto,
+                      "progetti": self._imp_progetti, "avvisi": self._imp_avvisi, "agg": self._imp_agg}.get(nuova, self._imp_hub)
+        contenuto, tot = costruisci()
+        self._sfondo_pronto()
+        self._navigazione("impostazioni")
+        self._aiuto(CX + CW - 9, 31, "impostazioni")
+        contenuto()
+        self.root.bind("<Escape>", lambda _e: self._scena_impostazioni("hub") if self._imp_pagina else self._scena_avvio())
+        self._scorri_scena(tot, vis, self._imp_y if era_qui and not cambia else 0)
+        if slide:
+            self._slide_avvia(avanti=nuova is not None)
+
+    # ---- animazione: la pagina nuova scorre da destra (avanti) o quella vecchia esce verso destra (indietro) ----
+    def _slide_avvia(self, avanti):
+        self._slide_att = False
+        vecchio = self._vecchi_cv[-1][0] if self._vecchi_cv else None
+        nuovo = self.cv
+        if vecchio is None or vecchio is nuovo:
+            self._butta_vecchi()
+            return
+        tok = self._anim_tok
+        stato = {}
+        try:
+            self.root.update_idletasks()
+            Wp, Hp = max(2, self.root.winfo_width()), max(2, self.root.winfo_height())
+            L = self._px(LARG_LATERALE) + 1
+            mobile = nuovo if avanti else vecchio     # quello che si muove (la barra laterale resta ferma)
+            if not avanti:
+                nuovo.lower(vecchio)                   # sotto: si scopre man mano
+            mobile.configure(scrollregion=(0, 0, Wp, Hp))
+            ombra = None
+            if avanti:   # un'ombra leggera sul bordo sinistro della pagina che arriva
+                ig = Image.new("RGBA", (self._px(18), Hp), (0, 0, 0, 0))
+                px_ = ig.load()
+                for x in range(ig.width):
+                    a = int(70 * (1 - x / ig.width) ** 2)
+                    for y in range(Hp):
+                        px_[x, y] = (0, 0, 0, a)
+                foto = self._ImageTk.PhotoImage(ig)
+                self._refs.append(foto)
+                ombra = nuovo.create_image(L, 0, image=foto, anchor="nw", tags=("ombra",))
+            stato.update(Wp=Wp, L=L, mobile=mobile, t0=time.time())
+            self._slide_pos(stato, Wp - L if avanti else 0)
+        except Exception:
+            _log.exception("Scorrimento non avviato")
+            self._slide_fine(stato, nuovo, vecchio)
+            return
+
+        def passo():
+            if tok != self._anim_tok:
+                self._slide_fine(stato, nuovo, vecchio)
+                return
+            try:
+                t = min(1.0, (time.time() - stato["t0"]) / SLIDE_SEC)
+                e = 1 - (1 - t) ** 3
+                spazio = stato["Wp"] - stato["L"]
+                self._slide_pos(stato, int(round(spazio * (1 - e if avanti else e))))
+                if t >= 1.0:
+                    self._slide_fine(stato, nuovo, vecchio)
+                    return
+                self.root.after(12, passo)
+            except Exception:
+                _log.exception("Errore nello scorrimento")
+                self._slide_fine(stato, nuovo, vecchio)
+
+        passo()
+
+    def _slide_pos(self, stato, off):
+        """Mostra la pagina mobile spostata di off pixel verso destra, tagliata alla barra laterale."""
+        m, L, Wp = stato["mobile"], stato["L"], stato["Wp"]
+        m.place_configure(x=L + off, y=0, width=-(L + off), relwidth=1, relheight=1)
+        m.xview_moveto(L / float(Wp))
+
+    def _slide_fine(self, stato, nuovo, vecchio):
+        self._slide_att = False
+        try:
+            m = stato.get("mobile")
+            if m is not None and m is nuovo:
+                m.place_configure(x=0, y=0, width=0, relwidth=1, relheight=1)
+                m.xview_moveto(0)
+                m.configure(scrollregion="")
+            nuovo.delete("ombra")
+        except Exception:
+            pass
+        self._butta_vecchi()
+
+    # ---- pezzi comuni delle Impostazioni ----
+    def _imp_testata(self, titolo, hub):
+        if hub:
+            self._testo(CX, 36, "Impostazioni", FONT_H1)
+            return
+        self._bottone_indietro(CX, 22)
+        self._testo(CX + 54, 42, titolo, FONT_T2, anchor="w")
+
+    def _bottone_indietro(self, x, y):
+        """Tondino con la freccia indietro (disegnata a mano)."""
+        c = self.c
+        D_ = self._px(40)
+        n = self._foto(_capa_rr(D_, D_, D_ // 2, c["vetro"], c["vetro_bordo"]))
+        o = self._foto(_capa_rr(D_, D_, D_ // 2, c["vetro_hover"], c["vetro_bordo"]))
+        fr = self._foto(img_icona_imp("indietro", self._px(22), _rgb(c["fg"])))
+        it = self.cv.create_image(self._px(x), self._px(y), image=n, anchor="nw")
+        ic = self.cv.create_image(self._px(x + 20), self._px(y + 20), image=fr, anchor="center")
+
+        def entra(_e):
+            self.cv.itemconfig(it, image=o)
+            self.cv.config(cursor="hand2")
+
+        def esce(_e):
+            self.cv.itemconfig(it, image=n)
+            self.cv.config(cursor="")
+        self._mani((it, ic), entra=entra, esce=esce, click=lambda _e: self._scena_impostazioni("hub"))
+
+    def _imp_card(self, y0, altezze):
+        """Un riquadro con più righe: disegna lo sfondo e le righe di separazione (dopo _sfondo_pronto vanno i testi)."""
+        ys = [y0]
+        for h in altezze:
+            ys.append(ys[-1] + h)
+        self._rr(CX, ys[0], CX + CW, ys[-1], 18, self.c["card"], self.c["card_bordo"])
+        return ys
+
+    def _imp_linee(self, ys, x0=None):
+        for y in ys[1:-1]:
+            self.cv.create_line(self._px(x0 if x0 is not None else CX + 20), self._px(y), self._px(CX + CW - 20), self._px(y),
+                                fill=self.c["linea"])
+
+    def _riga_menu(self, ys, i, icona, colori, titolo, sotto, cmd, pallino=False):
+        """Una riga dell'elenco: icona in un tondo colorato, nome, riassunto e freccina."""
+        c = self.c
+        y, h = ys[i], ys[i + 1] - ys[i]
+        W_, H_ = self._px(CW - 12), self._px(h - 6)
+        vuoto = self._foto(_capa_rr(W_, H_, self._px(14)))
+        passa = self._foto(_capa_rr(W_, H_, self._px(14), c["vetro"]))
+        it = self.cv.create_image(self._px(CX + 6), self._px(y + 3), image=vuoto, anchor="nw")
+        ic = self.cv.create_image(self._px(CX + 38), self._px(y + h / 2),
+                                  image=self._foto(img_pallino_imp(icona, self._px(40), colori)), anchor="center")
+        ty = y + h / 2 - (10 if sotto else 0)
+        t = self._testo(CX + 70, ty, titolo, ("Segoe UI", 11), anchor="w")
+        parti = [it, ic, t]
+        if sotto:
+            parti.append(self._testo(CX + 70, y + h / 2 + 11, self._ellissi(sotto, CW - 130), FONT_S, c["mut"], anchor="w"))
+        if pallino:   # «novità»: pallino rosso accanto al nome
+            parti.append(self.cv.create_image(self._px(CX + CW - 52), self._px(y + h / 2), anchor="center",
+                                              image=self._foto(_capa_rr(self._px(10), self._px(10), self._px(5), c["rec"]))))
+        parti.append(self.cv.create_image(self._px(CX + CW - 26), self._px(y + h / 2), anchor="center",
+                                          image=self._foto(img_icona_imp("avanti", self._px(18), _rgb(c["mut"])))))
+
+        def entra(_e):
+            self.cv.itemconfig(it, image=passa)
+            self.cv.config(cursor="hand2")
+
+        def esce(_e):
+            self.cv.itemconfig(it, image=vuoto)
+            self.cv.config(cursor="")
+        self._mani(tuple(parti), entra=entra, esce=esce, click=lambda _e, f=cmd: f())
+
+    # ---- l'elenco ----
+    def _imp_hub(self):
+        c = self.c
+        moz = self.cfg.get("jpeg_motore") == "mozjpeg"
+        riass_q = f"MozJPEG · {modalita_attive(self.cfg)['MozJPEG']['qualita']}" if moz else "Standard"
+        yA = self._imp_card(108, (74,))
+        yB = self._imp_card(yA[-1] + 16, (68, 68))
+        yC = self._imp_card(yB[-1] + 16, (68, 68, 68))
+        yD = self._imp_card(yC[-1] + 16, (68,))
+        tema = "Scuro" if self.tema == "scuro" else "Chiaro"
+        stato = (f"Nuova versione {self._agg['versione']} disponibile" if self._agg
+                 else (self._agg_stato or f"Versione {VERSION}"))
+
+        def contenuto():
+            self._imp_testata("", True)
+            self._riga_menu(yA, 0, "agg", ((61, 111, 255), (127, 66, 247)), "Aggiornamento software", stato,
+                            lambda: self._scena_impostazioni("agg"), pallino=bool(self._agg))
+            self._riga_menu(yB, 0, "rec", ((255, 77, 90), (255, 138, 92)), "Registrazione",
+                            "Testo digitato, barra, modalità avanzata", lambda: self._scena_impostazioni("registrazione"))
+            self.cv.create_line(self._px(CX + 70), self._px(yB[1]), self._px(CX + CW - 20), self._px(yB[1]), fill=c["linea"])
+            self._riga_menu(yB, 1, "img", ((139, 92, 246), (193, 58, 242)), "Qualità delle immagini", riass_q,
+                            self._scena_compressione)
+            self._riga_menu(yC, 0, "tema", ((236, 72, 153), (245, 158, 11)), "Aspetto e lingua",
+                            f"{tema} · {dict(LINGUE)[LINGUA]}", lambda: self._scena_impostazioni("aspetto"))
+            self.cv.create_line(self._px(CX + 70), self._px(yC[1]), self._px(CX + CW - 20), self._px(yC[1]), fill=c["linea"])
+            self._riga_menu(yC, 1, "cartelle", ((245, 158, 11), (249, 115, 22)), "Cartelle e backup",
+                            self.cfg.get("cartella_radice", ""), lambda: self._scena_impostazioni("progetti"))
+            self.cv.create_line(self._px(CX + 70), self._px(yC[2]), self._px(CX + CW - 20), self._px(yC[2]), fill=c["linea"])
+            self._riga_menu(yC, 2, "avvisi", ((245, 176, 32), (245, 158, 11)), "Notifiche e avvisi",
+                            "Nuove versioni e possibili errori", lambda: self._scena_impostazioni("avvisi"))
+            self._riga_menu(yD, 0, "demo", ((34, 197, 94), (20, 184, 166)), "Demo interattiva",
+                            "Si apre nel browser", self._demo)
+        return contenuto, yD[-1] + 30
+
+    # ---- Registrazione ----
+    def _imp_registrazione(self):
+        c = self.c
+        X0, X1 = CX + 20, CX + CW - 20
+        dig_on = bool(self.cfg.get("registra_testo_digitato", True))
+        conf = bool(getattr(self, "_dig_conf", False)) and dig_on
         avviso = ("Se lo spegni, le lettere che digiti non vengono salvate: nei passi e in «Cerca» "
                   "ci saranno solo pallini (•••) e dopo non si potranno più recuperare.")
         righe_av = self._righe_testo(avviso, X1 - X0) if conf else 0
-        altezze = (80, 62, 62, 42 + 15 * righe_av + 58 if conf else 62, 62, 86, 62, 62, 62, 62, 70, 70, 70, 70, 62)
-        tot = 96 + sum(altezze) + 36
-        vis = self._h_vis()  # altezza fissa; su schermi bassi lascia posto a barra del titolo e Start
-        self._scena("impostazioni", W_, vis)
-        self.root.title(f"Impostazioni · {APP}")
+        altezze = (42 + 15 * righe_av + 58 if conf else 62, 62, 86)
+        ys = self._imp_card(96, altezze)
 
-        # un solo riquadro, una riga per impostazione: nome a sinistra, scelta a destra
-        ys = [96]
-        for h in altezze:
-            ys.append(ys[-1] + h)
-        self._pannello_laterale()
-        self._rr(CX, ys[0], CX + CW, ys[-1], 18, c["card"], c["card_bordo"])
-        self._sfondo_pronto()
-        self._navigazione("impostazioni")
-
-        self._aiuto(CX + CW - 9, 31, "impostazioni")
-        self._testo(CX, 46, "Impostazioni", FONT_T)
-        for y in ys[1:-1]:
-            self.cv.create_line(self._px(X0), self._px(y), self._px(X1), self._px(y), fill=c["linea"])
-
-        # cartella dei progetti (il percorso lungo si accorcia in mezzo)
-        self._testo(X0, ys[0] + 16, "Cartella dei progetti", FONT)
-        self.t_root = self._testo(X0, ys[0] + 46, self._ellissi(self.cfg.get("cartella_radice", ""), 330),
-                                  FONT_S, c["mut"])
-        self._bottone(X1 - 84, ys[0] + 24, 84, 32, "Cambia…", self._scegli_root, font=FONT)
-
-        def riga_y(i):  # centro verticale della riga i
-            return ys[i] + altezze[i] / 2
-
-        self._testo(X0, riga_y(1), "Tema", FONT, anchor="w")
-        self._pillole(X1 - 168, riga_y(1) - 16, ["Scuro", "Chiaro"], self.tema.capitalize(), self._imposta_tema,
-                      w=80, h=32, gap=8)
-
-        self._testo(X0, riga_y(2), "Nascondi barra", FONT, anchor="w")
-        self._pillole(X1 - 136, riga_y(2) - 16, ["Sì", "No"], "Sì" if self.cfg.get("nascondi_barra", True) else "No",
-                      self._imposta_barra, w=64, h=32, gap=8)
-
-        # testo digitato: acceso = le lettere finiscono nei passi; spento = solo pallini (con avviso prima di spegnere)
-        if conf:
-            self._testo(X0, ys[3] + 16, "Testo digitato", FONT)
-            self._testo(X0, ys[3] + 42, avviso, FONT_S, c["err"], width=X1 - X0)
-            yb = ys[3] + 42 + 15 * righe_av + 10
-            self._bottone(X0, yb, 100, 32, "Annulla", self._dig_annulla, primario=True, font=FONT)
-            self._bottone(X0 + 108, yb, 170, 32, "Sì, non registrare", self._dig_spegni, font=FONT)
-        else:
-            if dig_on:
-                self._testo(X0, riga_y(3), "Testo digitato", FONT, anchor="w")
+        def contenuto():
+            self._imp_testata("Registrazione", False)
+            self._imp_linee(ys)
+            ry = lambda i: ys[i] + altezze[i] / 2
+            # testo digitato: acceso = le lettere finiscono nei passi; spento = solo pallini (con avviso prima di spegnere)
+            if conf:
+                self._testo(X0, ys[0] + 16, "Testo digitato", FONT)
+                self._testo(X0, ys[0] + 42, avviso, FONT_S, c["err"], width=X1 - X0)
+                yb = ys[0] + 42 + 15 * righe_av + 10
+                self._bottone(X0, yb, 100, 32, "Annulla", self._dig_annulla, primario=True, font=FONT)
+                self._bottone(X0 + 108, yb, 170, 32, "Sì, non registrare", self._dig_spegni, font=FONT)
             else:
-                self._testo(X0, ys[3] + 16, "Testo digitato", FONT)
-                self._testo(X0, ys[3] + 40, "Al posto delle lettere: •••", FONT_S, c["err"])
-            self._pillole(X1 - 136, riga_y(3) - 16, ["Sì", "No"], "Sì" if dig_on else "No",
-                          self._imposta_dig, w=64, h=32, gap=8)
+                if dig_on:
+                    self._testo(X0, ry(0), "Testo digitato", FONT, anchor="w")
+                else:
+                    self._testo(X0, ys[0] + 16, "Testo digitato", FONT)
+                    self._testo(X0, ys[0] + 40, "Al posto delle lettere: •••", FONT_S, c["err"])
+                self._pillole(X1 - 136, ry(0) - 16, ["Sì", "No"], "Sì" if dig_on else "No", self._imposta_dig,
+                              w=64, h=32, gap=8)
+            self._testo(X0, ry(1), "Nascondi barra", FONT, anchor="w")
+            self._pillole(X1 - 136, ry(1) - 16, ["Sì", "No"], "Sì" if self.cfg.get("nascondi_barra", True) else "No",
+                          self._imposta_barra, w=64, h=32, gap=8)
+            # macchine virtuali: spento di default. Se lo accendi compare «Avvia registrazione avanzata» nella Home
+            self._testo(X0, ys[2] + 14, "Modalità avanzata", FONT)
+            self._testo(X0, ys[2] + 36, "Aggiunge «Avvia registrazione avanzata»: salva anche i cambi di schermata.", FONT_S,
+                        c["mut"], width=X1 - X0 - 150)
+            self._pillole(X1 - 136, ry(2) - 16, ["Sì", "No"], "Sì" if self.cfg.get("modalita_vm", False) else "No",
+                          self._imposta_vm, w=64, h=32, gap=8)
+        return contenuto, ys[-1] + 36
 
-        self._testo(X0, riga_y(4), "Compressione", FONT, anchor="w")
-        if self.cfg.get("jpeg_motore") == "mozjpeg":
-            riassunto = f"MozJPEG · {modalita_attive(self.cfg)['MozJPEG']['qualita']}   ›"
+    # ---- Aspetto e lingua ----
+    def _imp_aspetto(self):
+        c = self.c
+        X0, X1 = CX + 20, CX + CW - 20
+        altezze = (62, 62, 70)
+        ys = self._imp_card(96, altezze)
+
+        def contenuto():
+            self._imp_testata("Aspetto e lingua", False)
+            self._imp_linee(ys)
+            ry = lambda i: ys[i] + altezze[i] / 2
+            self._testo(X0, ry(0), "Tema", FONT, anchor="w")
+            self._pillole(X1 - 168, ry(0) - 16, ["Scuro", "Chiaro"], self.tema.capitalize(), self._imposta_tema,
+                          w=80, h=32, gap=8)
+            self._testo(X0, ry(1), "Lingua", FONT, anchor="w")
+            self._pillole(X1 - 200, ry(1) - 16, [n for _c, n in LINGUE], dict(LINGUE)[LINGUA], self._imposta_lingua,
+                          w=96, h=32, gap=8)
+            # se la finestra si perde (troppo grande, fuori dallo schermo, menu chiuso) basta questo
+            self._testo(X0, ys[2] + 16, "Finestra", FONT)
+            self._testo(X0, ys[2] + 38, "Dimensione, posizione e menu come all'inizio.", FONT_S, c["mut"], width=X1 - X0 - 150)
+            self._bottone(X1 - 130, ry(2) - 17, 130, 34, "Reimposta", self._reimposta_finestra, font=FONT)
+        return contenuto, ys[-1] + 36
+
+    # ---- Cartelle e backup ----
+    def _imp_progetti(self):
+        c = self.c
+        X0, X1 = CX + 20, CX + CW - 20
+        altezze = (80, 62, 62)
+        ys = self._imp_card(96, altezze)
+
+        def contenuto():
+            self._imp_testata("Cartelle e backup", False)
+            self._imp_linee(ys)
+            ry = lambda i: ys[i] + altezze[i] / 2
+            self._testo(X0, ys[0] + 16, "Cartella dei progetti", FONT)   # il percorso lungo si accorcia in mezzo
+            self.t_root = self._testo(X0, ys[0] + 46, self._ellissi(self.cfg.get("cartella_radice", ""), 330), FONT_S, c["mut"])
+            self._bottone(X1 - 84, ys[0] + 24, 84, 32, "Cambia…", self._scegli_root, font=FONT)
+            massimo = str(int(self.cfg.get("backup_massimo", BACKUP_MASSIMO)))
+            opzioni = ["5", "10", "20", "50"]
+            self._testo(X0, ry(1), "Backup da tenere", FONT, anchor="w")
+            self._pillole(X1 - 194, ry(1) - 16, opzioni, massimo if massimo in opzioni else "10", self._imposta_backup,
+                          w=44, h=32, gap=6)
+            self._testo(X0, ry(2), "Backup cancellati", FONT, anchor="w")
+            self._bottone(X1 - 130, ry(2) - 17, 130, 34, "Gestisci   ›", self._scena_backup, font=FONT)
+        return contenuto, ys[-1] + 36
+
+    # ---- Notifiche e avvisi ----
+    def _imp_avvisi(self):
+        c = self.c
+        X0, X1 = CX + 20, CX + CW - 20
+        altezze = (62, 70, 70)
+        ys = self._imp_card(96, altezze)
+
+        def contenuto():
+            self._imp_testata("Notifiche e avvisi", False)
+            self._imp_linee(ys)
+            ry = lambda i: ys[i] + altezze[i] / 2
+            # solo un avviso: niente viene scaricato o sostituito da solo
+            self._testo(X0, ry(0), "Avvisami delle nuove versioni", FONT, anchor="w")
+            self._pillole(X1 - 136, ry(0) - 16, ["Sì", "No"], "Sì" if self.cfg.get("aggiornamenti", True) else "No",
+                          self._imposta_agg, w=64, h=32, gap=8)
+            self._testo(X0, ys[1] + 14, "Anche con una finestrella", FONT)
+            self._testo(X0, ys[1] + 36, "Appena c'è una versione nuova si apre a schermo, oltre che in «Notifiche».", FONT_S,
+                        c["mut"], width=X1 - X0 - 150)
+            self._pillole(X1 - 136, ry(1) - 16, ["Sì", "No"], "Sì" if self.cfg.get("agg_popup", True) else "No",
+                          self._imposta_agg_popup, w=64, h=32, gap=8)
+            self._testo(X0, ys[2] + 14, "Avvisami dei possibili errori", FONT)
+            self._testo(X0, ys[2] + 36, "In «Notifiche», come invito a segnalarli. Nei log restano sempre.", FONT_S,
+                        c["mut"], width=X1 - X0 - 150)
+            self._pillole(X1 - 136, ry(2) - 16, ["Sì", "No"], "Sì" if self.cfg.get("notifiche_errori", True) else "No",
+                          self._imposta_not_err, w=64, h=32, gap=8)
+        return contenuto, ys[-1] + 36
+
+    # ---- Aggiornamento software: pagina «invitante» con le novità ----
+    def _imp_agg(self):
+        c = self.c
+        X0, X1 = CX + 20, CX + CW - 20
+        nuova = self._agg
+        note = []   # (versione, [righe]) delle versioni più nuove della tua
+        if nuova:
+            for v, righe in (nuova.get("note") or [])[:3]:
+                note.append((str(v), [str(r) for r in righe][:6]))
+        y_banner, h_banner = 96, 168
+        y_card = y_banner + h_banner + 16
+        if nuova and note:
+            h_card = 22 + 26
+            for v, righe in note:
+                h_card += 24 + sum(max(1, self._righe_testo("•  " + r, X1 - X0 - 4)) * 16 + 4 for r in righe) + 8
+            h_card += 4
         else:
-            riassunto = "Standard   ›"
-        self._bottone(X1 - 170, riga_y(4) - 17, 170, 34, riassunto, self._scena_compressione, font=FONT)
+            h_card = 92
+        self._rr(CX, y_card, CX + CW, y_card + h_card, 18, c["card"], c["card_bordo"])
+        y_btn = y_card + h_card + 20
 
-        # macchine virtuali: spento di default. Se lo accendi compare «Avvia registrazione avanzata» nella schermata iniziale
-        self._testo(X0, ys[5] + 14, "Modalità avanzata", FONT)
-        self._testo(X0, ys[5] + 36, "Aggiunge «Avvia registrazione avanzata»: salva anche i cambi di schermata.", FONT_S, c["mut"],
-                    width=X1 - X0 - 150)
-        self._pillole(X1 - 136, riga_y(5) - 16, ["Sì", "No"], "Sì" if self.cfg.get("modalita_vm", False) else "No",
-                      self._imposta_vm, w=64, h=32, gap=8)
+        def contenuto():
+            self._imp_testata("Aggiornamento software", False)
+            # banner con sfumatura (come la copertina di un aggiornamento)
+            ban = self.cv.create_image(self._px(CX), self._px(y_banner), anchor="nw", image=self._foto(
+                img_banner_agg(self._px(CW), self._px(h_banner), _rgb(c["acc1"]), _rgb(c["acc2"]))))
+            bianco = "#ffffff"
+            if nuova:
+                self._testo(CX + 26, y_banner + 28, "NUOVA VERSIONE", FONT_SB, "#dfe6ff")
+                self._testo(CX + 26, y_banner + 46, nuova["versione"], ("Segoe UI Semibold", 44), bianco)
+                self._testo(CX + 26, y_banner + 118, f"Hai la {VERSION}  ·  versione stabile", FONT, "#e7ecff")
+            else:
+                self.cv.create_image(self._px(CX + 46), self._px(y_banner + 56), anchor="center",
+                                     image=self._foto(img_icona_imp("spunta", self._px(54), (255, 255, 255))))
+                self._testo(CX + 26, y_banner + 100, "Sei aggiornato", ("Segoe UI Semibold", 22), bianco)
+                self._testo(CX + 26, y_banner + 134, f"Versione {VERSION}", FONT, "#e7ecff")
+            # novità
+            if nuova and note:
+                y = y_card + 20
+                self._testo(X0, y, "Cosa cambia", FONT_B)
+                y += 30
+                for v, righe in note:
+                    self._testo(X0, y, f"Versione {v}", FONT_SB, c["acc1"] if self.tema == "chiaro" else "#9db4ff")
+                    y += 24
+                    for r in righe:
+                        n = max(1, self._righe_testo("•  " + r, X1 - X0 - 4))
+                        self._testo(X0 + 2, y, "•  " + r, FONT_S, c["fg"], width=X1 - X0 - 4)
+                        y += n * 16 + 4
+                    y += 8
+            elif nuova:
+                self._testo(X0, y_card + 22, "Cosa cambia", FONT_B)
+                self._testo(X0, y_card + 50, "Tutte le novità sono nella pagina della versione.", FONT_S, c["mut"])
+            else:
+                self._testo(X0, y_card + 22, "Stato", FONT_B)
+                self._testo(X0, y_card + 48, self._agg_stato or "Un controllo al giorno su GitHub, solo versioni stabili.",
+                            FONT_S, c["mut"], width=X1 - X0)
+                ult = float(self.cfg.get("agg_ultimo", 0) or 0)
+                if ult:
+                    self._testo(X0, y_card + 68, "Ultimo controllo: " + time.strftime("%d/%m/%Y %H:%M", time.localtime(ult)),
+                                FONT_S, c["mut"])
+            # pulsanti
+            if nuova:
+                m = (CW - 12) / 2
+                self._bottone(CX, y_btn, m, 46, "Scarica ora", self._agg_scarica, primario=True, font=FONT_B)
+                self._bottone(CX + m + 12, y_btn, m, 46, "Più tardi", lambda: self._scena_impostazioni("hub"), font=FONT_B)
+                self._link(CX + CW / 2, y_btn + 62, "Salta questa versione", self._agg_salta_qui, anchor="n", font=FONT_S)
+            else:
+                self._bottone(CX, y_btn, CW, 46, "Controlla ora", lambda: self._agg_controlla(True), primario=True, font=FONT_B)
+        return contenuto, y_btn + 110
 
-        massimo = str(int(self.cfg.get("backup_massimo", BACKUP_MASSIMO)))
-        opzioni = ["5", "10", "20", "50"]
-        self._testo(X0, riga_y(6), "Backup da tenere", FONT, anchor="w")
-        self._pillole(X1 - 194, riga_y(6) - 16, opzioni, massimo if massimo in opzioni else "10",
-                      self._imposta_backup, w=44, h=32, gap=6)
-
-        self._testo(X0, riga_y(7), "Backup cancellati", FONT, anchor="w")
-        self._bottone(X1 - 130, riga_y(7) - 17, 130, 34, "Gestisci   ›", self._scena_backup, font=FONT)
-
-        self._testo(X0, riga_y(8), "Demo interattiva", FONT, anchor="w")
-        self._bottone(X1 - 130, riga_y(8) - 17, 130, 34, "Apri   ›", self._demo, font=FONT)
-
-        # aggiornamenti: solo un avviso, niente viene scaricato o sostituito da solo
-        self._testo(X0, riga_y(9), "Avvisami delle nuove versioni", FONT, anchor="w")
-        self._pillole(X1 - 136, riga_y(9) - 16, ["Sì", "No"], "Sì" if self.cfg.get("aggiornamenti", True) else "No",
-                      self._imposta_agg, w=64, h=32, gap=8)
-        self._testo(X0, ys[10] + 14, "Anche con una finestrella", FONT)
-        self._testo(X0, ys[10] + 36, "Appena c'è una versione nuova si apre a schermo, oltre che in «Notifiche».", FONT_S, c["mut"],
-                    width=X1 - X0 - 150)
-        self._pillole(X1 - 136, riga_y(10) - 16, ["Sì", "No"], "Sì" if self.cfg.get("agg_popup", True) else "No",
-                      self._imposta_agg_popup, w=64, h=32, gap=8)
-        self._testo(X0, ys[11] + 14, "Avvisami dei possibili errori", FONT)
-        self._testo(X0, ys[11] + 36, "In «Notifiche», come invito a segnalarli. Nei log restano sempre.", FONT_S, c["mut"],
-                    width=X1 - X0 - 150)
-        self._pillole(X1 - 136, riga_y(11) - 16, ["Sì", "No"], "Sì" if self.cfg.get("notifiche_errori", True) else "No",
-                      self._imposta_not_err, w=64, h=32, gap=8)
-        self._testo(X0, ys[12] + 14, f"Versione {VERSION}", FONT)
-        stato = self._agg_stato or "Un controllo al giorno su GitHub, solo versioni stabili."
-        self._testo(X0, ys[12] + 36, stato, FONT_S, c["ok"] if self._agg else c["mut"], width=X1 - X0 - 150)
+    def _agg_salta_qui(self):
         if self._agg:
-            self._bottone(X1 - 130, riga_y(12) - 17, 130, 34, "Scarica", self._agg_scarica, primario=True, font=FONT)
-        else:
-            self._bottone(X1 - 130, riga_y(12) - 17, 130, 34, "Controlla ora", lambda: self._agg_controlla(True), font=FONT)
-
-        # se la finestra si perde (troppo grande, fuori dallo schermo, menu chiuso) basta questo
-        self._testo(X0, ys[13] + 16, "Finestra", FONT)
-        self._testo(X0, ys[13] + 38, "Dimensione, posizione e menu come all'inizio.", FONT_S, c["mut"], width=X1 - X0 - 150)
-        self._bottone(X1 - 130, riga_y(13) - 17, 130, 34, "Reimposta", self._reimposta_finestra, font=FONT)
-        self._testo(X0, riga_y(14), "Lingua", FONT, anchor="w")
-        self._pillole(X1 - 200, riga_y(14) - 16, [n for _c, n in LINGUE], dict(LINGUE)[LINGUA], self._imposta_lingua,
-                      w=96, h=32, gap=8)
-        self.root.bind("<Escape>", lambda _e: self._scena_avvio())
-        self._scorri_scena(tot, vis, self._imp_y if era_qui else 0)
+            self._not_rimuovi("agg-" + self._agg["versione"])   # segna la versione come saltata e toglie la notifica
+        self._agg = None
+        self._scena_impostazioni("hub")
 
     # ------------------------------------------------------------------ aggiornamenti (solo avviso)
     def _agg_avvio(self):
@@ -5601,7 +6002,7 @@ class App:
                 else:
                     nuova = not any(n["id"] == "agg-" + rel["versione"] for n in self._notifiche)
                     self._not_aggiungi({"id": "agg-" + rel["versione"], "tipo": "agg",
-                                        "dati": {"versione": rel["versione"], "url": rel["url"]}})
+                                        "dati": {"versione": rel["versione"], "url": rel["url"], "note": rel.get("note") or []}})
                     if nuova and not self._agg_manuale and self.cfg.get("agg_popup", True):
                         self._agg_pop_pendente = True   # controllo automatico: oltre alla notifica, la finestrella
         else:
@@ -5761,6 +6162,22 @@ class App:
             self._scena_notifiche()
         else:
             self._badge()
+
+    def _agg_da_notifiche(self):
+        """Dopo un riavvio la versione nuova è ancora nelle notifiche: la riprendo da lì (per la pagina Aggiornamento)."""
+        mia = versione_tupla(VERSION) or (0,)
+        migliore = None
+        for n in self._notifiche:
+            if n.get("tipo") != "agg":
+                continue
+            d = n.get("dati") or {}
+            v = versione_tupla(d.get("versione"))
+            if v and v > mia and (migliore is None or v > migliore[0]):
+                migliore = (v, d)
+        if migliore and not self._agg:
+            d = migliore[1]
+            self._agg = {"versione": str(d["versione"]), "tag": "v" + str(d["versione"]), "url": str(d.get("url", "")),
+                         "note": d.get("note") or []}
 
     def _not_pulisci_agg(self):
         """Toglie gli avvisi di versioni che hai già (o più vecchie di quella in uso)."""
@@ -6003,7 +6420,7 @@ class App:
         self._bk_conf = None
         self._bk_gen = getattr(self, "_bk_gen", 0) + 1
 
-        self._link(CX, 24, "‹  Indietro", self._scena_impostazioni, font=FONT)
+        self._link(CX, 24, "‹  Indietro", lambda: self._scena_impostazioni("progetti"), font=FONT)
         self._aiuto(CX + CW - 9, 31, "backup")
         self._testo(CX, 58, "Backup", FONT_T)
         self._backup = sincronizza_indice(self._bk_cartella())

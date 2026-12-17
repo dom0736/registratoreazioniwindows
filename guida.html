@@ -329,21 +329,43 @@ h3[id]{scroll-margin-top:90px}
   <div class="n">09</div>
   <div class="cont">
     <h2>Impostazioni</h2>
+        <p>Le Impostazioni sono un elenco di <strong>gruppi</strong>, ognuno con la sua icona e una riga che dice com'è messo. Un clic apre la pagina del gruppo, che <strong>scorre da destra a sinistra</strong>; per tornare indietro usa la <strong>freccia rotonda</strong> in alto a sinistra (o <kbd>Esc</kbd>), e la pagina scorre via a destra.</p>
+    <h3>Aggiornamento software</h3>
     <ul>
-      <li><strong>Cartella dei progetti:</strong> dove salvare le registrazioni.</li>
-      <li><strong>Tema:</strong> scuro o chiaro, vale anche per le pagine HTML.</li>
+      <li><strong>Avvisami delle nuove versioni:</strong> <strong>Sì</strong> di solito. Una volta al giorno il programma guarda su GitHub se è uscita una versione <strong>stabile</strong> più nuova; se c'è, si apre una finestrella con <strong>Scarica</strong> (apre la pagina della versione nel browser), <strong>Ricordamelo dopo</strong> (se ne riparla al prossimo controllo), <strong>Salta questa versione</strong> e <strong>Disattiva gli avvisi</strong>. Non scarica e non sostituisce niente da solo: scarichi il nuovo file e lo metti al posto di quello vecchio. <strong>Controlla ora</strong> lo fa subito (in quel caso non si apre la finestrella: c'è il pulsante <strong>Scarica</strong> nella riga). Per farlo parte il programma contatta GitHub (come qualsiasi sito, vede il tuo indirizzo IP); con <strong>No</strong> non contatta nessuno. Se manca internet non succede nulla.</li>
+      <li><strong>Pagina dell'aggiornamento:</strong> in alto un riquadro colorato con <strong>NUOVA VERSIONE</strong> e il numero; sotto <strong>Cosa cambia</strong> elenca le novità delle ultime versioni uscite dopo la tua (se la tua è l'ultima, compare <strong>Sei aggiornato</strong> e lo stato dell'ultimo controllo). I pulsanti sono <strong>Scarica ora</strong> (apre la pagina della versione nel browser), <strong>Più tardi</strong> e il link <strong>Salta questa versione</strong>. <strong>Controlla ora</strong> lo fa subito. Un pallino rosso sulla riga ti dice che c'è una versione nuova; resta anche dopo aver riavviato il programma, finché non la salti.</li>
+
+    </ul>
+    <h3>Registrazione</h3>
+    <ul>
       <li><strong>Testo digitato:</strong> con <strong>Sì</strong> le lettere che scrivi finiscono nei passi. Se premi <strong>No</strong> compare un avviso: da quel momento al posto delle lettere ci sono dei pallini (•••), anche in «Cerca», e non si possono recuperare dopo. Devi confermare con <strong>Sì, non registrare</strong>. Finché è spento, nella schermata iniziale resta una scritta rossa (un clic e torni alle Impostazioni).</li>
       <li><strong>Nascondi barra:</strong> esclude la barretta dagli screenshot. Funziona su Windows 10 (versione 2004 o successiva) e su Windows 11.</li>
-      <li><strong>Compressione:</strong> Standard o MozJPEG, con qualità e dimensione.</li>
-      <li><strong>Finestra:</strong> il pulsante <strong>Reimposta</strong> riporta solo dimensione, posizione e menu laterale a come sono all'inizio. Utile se la finestra finisce fuori posto; le altre impostazioni restano.</li>
       <li><strong>Modalità avanzata:</strong> <strong>No</strong> di solito. Con <strong>Sì</strong> compare il tasto <strong>Avvia registrazione avanzata</strong> nella schermata iniziale (vedi <a href="#macchine-virtuali">Registrazione avanzata</a>).</li>
-      <li><strong>Avvisami delle nuove versioni:</strong> <strong>Sì</strong> di solito. Una volta al giorno il programma guarda su GitHub se è uscita una versione <strong>stabile</strong> più nuova; se c'è, si apre una finestrella con <strong>Scarica</strong> (apre la pagina della versione nel browser), <strong>Ricordamelo dopo</strong> (se ne riparla al prossimo controllo), <strong>Salta questa versione</strong> e <strong>Disattiva gli avvisi</strong>. Non scarica e non sostituisce niente da solo: scarichi il nuovo file e lo metti al posto di quello vecchio. <strong>Controlla ora</strong> lo fa subito (in quel caso non si apre la finestrella: c'è il pulsante <strong>Scarica</strong> nella riga). Per farlo parte il programma contatta GitHub (come qualsiasi sito, vede il tuo indirizzo IP); con <strong>No</strong> non contatta nessuno. Se manca internet non succede nulla.</li>
+    </ul>
+    <h3>Qualità delle immagini</h3>
+    <ul>
+      <li><strong>Compressione:</strong> Standard o MozJPEG, con qualità e dimensione.</li>
+    </ul>
+    <h3>Aspetto e lingua</h3>
+    <ul>
+      <li><strong>Tema:</strong> scuro o chiaro, vale anche per le pagine HTML.</li>
       <li><strong>Lingua:</strong> <strong>Italiano</strong> o <strong>English</strong>. Cambia subito, anche dal benvenuto; di partenza segue la lingua di Windows. Vale per il programma, per la pagina HTML che crea, per questa guida e per la demo.</li>
+      <li><strong>Finestra:</strong> il pulsante <strong>Reimposta</strong> riporta solo dimensione, posizione e menu laterale a come sono all'inizio. Utile se la finestra finisce fuori posto; le altre impostazioni restano.</li>
+    </ul>
+    <h3>Cartelle e backup</h3>
+    <ul>
+      <li><strong>Cartella dei progetti:</strong> dove salvare le registrazioni.</li>
+      <li><strong>Backup da tenere:</strong> quanti conservarne (5, 10, 20 o 50).</li>
+      <li><strong>Backup cancellati:</strong> <strong>Gestisci</strong> apre l'elenco (vedi <a href="#backup">Annullare e gestire i backup</a>).</li>
+    </ul>
+    <h3>Notifiche e avvisi</h3>
+    <ul>
       <li><strong>Anche con una finestrella:</strong> con <strong>Sì</strong> (di solito) la nuova versione compare subito anche come finestrella; con <strong>No</strong> la trovi solo in <a href="#notifiche">Notifiche</a>.</li>
       <li><strong>Avvisami dei possibili errori:</strong> con <strong>Sì</strong> gli errori che il programma scrive nei log compaiono anche in <a href="#notifiche">Notifiche</a>, con un invito a segnalarli.</li>
-      <li><strong>Backup da tenere:</strong> quanti conservarne (5, 10, 20 o 50).</li>
+    </ul>
+    <h3>Demo interattiva</h3>
+    <ul>
       <li><strong>Demo interattiva:</strong> <strong>Apri</strong> mostra nel browser la demo con finestre simulate. La prima volta che apri il programma compare un benvenuto in una normale finestra (si può spostare e allargare), con il titolo grande a sinistra, i pulsanti a destra e una dissolvenza in entrata e in uscita, che propone la demo o la guida (<strong>Inizia a registrare</strong> per farne a meno).</li>
-      <li><strong>Backup cancellati:</strong> <strong>Gestisci</strong> apre l'elenco (vedi <a href="#backup">Annullare e gestire i backup</a>).</li>
     </ul>
     <h3 id="notifiche">Notifiche <span class="nuovo">Novità</span></h3>
     <ul>
@@ -363,7 +385,7 @@ h3[id]{scroll-margin-top:90px}
       <li>Le animazioni tra una schermata e l'altra si possono spegnere con <code>"animazioni": false</code> (vedi <a href="#avanzate">Impostazioni avanzate</a>).</li>
     </ul>
     <p style="margin-top:12px"><a class="bt" href="demo.html#finestra"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" style="vertical-align:-1px;margin-right:6px"><path d="M6 4l14 8-14 8z"/></svg>Demo finestra e menu</a></p>
-    <p>Se lo schermo è basso, le Impostazioni scorrono con la rotellina o con la barra a destra. Per cambiare i tasti rapidi o altre opzioni che qui non ci sono, vedi <a href="#avanzate">Impostazioni avanzate</a>.</p>
+    <p>Se lo schermo è basso, le pagine delle Impostazioni scorrono con la rotellina o con la barra a destra. Per cambiare i tasti rapidi o altre opzioni che qui non ci sono, vedi <a href="#avanzate">Impostazioni avanzate</a>.</p>
     <p style="margin-top:12px"><a class="bt" href="demo.html#impostazioni"><svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" style="vertical-align:-1px;margin-right:6px"><path d="M6 4l14 8-14 8z"/></svg>Guarda la demo</a></p>
   </div>
 </article>
