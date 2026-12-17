@@ -42,7 +42,7 @@ from pynput.keyboard import Key
 from pynput.mouse import Button
 
 APP = "Registratore Azioni"
-VERSION = "3.0"
+VERSION = "3.1"
 # Aggiornamenti: il programma guarda le Releases di GitHub e AVVISA (non scarica e non sostituisce niente).
 # Conta solo una release «stabile»: non in bozza, non marcata «pre-release» e con la parola «stabile» nel titolo o nella descrizione.
 GITHUB_REPO = "dom0736/registratoreazioniwindows"
@@ -161,7 +161,7 @@ EN = {
     "Nuova versione disponibile": "New version available", "Ricordamelo dopo": "Remind me later",
     "Salta questa versione": "Skip this version", "Disattiva gli avvisi": "Turn off notifications",
     "Avvisi spenti. Li riaccendi in Impostazioni.": "Notifications off. You can turn them back on in Settings.",
-    "Aggiornamento software": "Software update", "Registrazione": "Recording", "Qualità delle immagini": "Image quality",
+    "Info": "About", "Aggiornamento software": "Software update", "Registrazione": "Recording", "Qualità delle immagini": "Image quality",
     "Aspetto e lingua": "Appearance and language", "Cartelle e backup": "Folders and backups",
     "Notifiche e avvisi": "Notifications and alerts", "Si apre nel browser": "Opens in the browser",
     "Testo digitato, barra, modalità avanzata": "Typed text, bar, advanced mode",
@@ -4438,7 +4438,10 @@ class App:
 
     def _nuovo_canvas(self):
         cv = CanvasT(self.root, highlightthickness=0, bd=0)
-        cv.place(x=0, y=0, relwidth=1, relheight=1)
+        if getattr(self, "_slide_att", False) == "avanti":
+            cv.place(x=max(2, self.root.winfo_width()), y=0, relwidth=1, relheight=1)   # entra da destra
+        else:
+            cv.place(x=0, y=0, relwidth=1, relheight=1)
         cv.bind("<Button-1>", self._barre_premi, add="+")
         cv.bind("<B1-Motion>", self._barre_muovi, add="+")
         cv.bind("<ButtonRelease-1>", self._barre_rilascia, add="+")
@@ -4505,6 +4508,10 @@ class App:
         """Svuota la finestra e prepara lo sfondo nuovo di w x h."""
         prima_scena = self.scena
         self.scena = nome
+        if getattr(self, "_slide_pend", False):
+            self._slide_pend = False
+        else:
+            self._slide_att = False   # un ridisegno o un'altra schermata a metà scorrimento: niente resta «in scorrimento»
         self._hover = False
         self._anim_tok = getattr(self, "_anim_tok", 0) + 1   # un'animazione in corso si ferma
         forza, self._anim_forza = getattr(self, "_anim_forza", False), False
@@ -5562,40 +5569,45 @@ class App:
             self._imp_y = 0
         slide = cambia and bool(self.cfg.get("animazioni", True))
         if slide:
-            self._slide_att = True   # il canvas vecchio resta sotto finché la pagina nuova non ha finito di scorrere
-        vis = self._h_vis()
-        self._scena("impostazioni", LARG_PAG, vis)
-        self.root.title(f"Impostazioni · {APP}")
-        self._pannello_laterale()
-        costruisci = {None: self._imp_hub, "registrazione": self._imp_registrazione, "aspetto": self._imp_aspetto,
-                      "progetti": self._imp_progetti, "avvisi": self._imp_avvisi, "agg": self._imp_agg}.get(nuova, self._imp_hub)
-        contenuto, tot = costruisci()
-        self._sfondo_pronto()
-        self._navigazione("impostazioni")
-        self._aiuto(CX + CW - 9, 31, "impostazioni")
-        contenuto()
-        self.root.bind("<Escape>", lambda _e: self._scena_impostazioni("hub") if self._imp_pagina else self._scena_avvio())
-        self._scorri_scena(tot, vis, self._imp_y if era_qui and not cambia else 0)
+            self._slide_att = "avanti" if nuova is not None else "indietro"   # il canvas vecchio resta sotto finché la pagina nuova non ha finito di scorrere
+        try:
+            vis = self._h_vis()
+            self._slide_pend = slide
+            self._scena("impostazioni", LARG_PAG, vis)
+            self.root.title(f"Impostazioni · {APP}")
+            self._pannello_laterale()
+            costruisci = {None: self._imp_hub, "registrazione": self._imp_registrazione, "aspetto": self._imp_aspetto,
+                          "progetti": self._imp_progetti, "avvisi": self._imp_avvisi, "agg": self._imp_agg,
+                          "qualita": self._imp_qualita}.get(nuova, self._imp_hub)
+            contenuto, tot = costruisci()
+            self._sfondo_pronto()
+            self._navigazione("impostazioni")
+            self._aiuto(CX + CW - 9, 31, "qualita" if nuova == "qualita" else "impostazioni")
+            contenuto()
+            self.root.bind("<Escape>", lambda _e: self._scena_impostazioni("hub") if self._imp_pagina else self._scena_avvio())
+            self._scorri_scena(tot, vis, self._imp_y if era_qui and not cambia else 0)
+        except Exception:
+            self._slide_att = False   # se qualcosa va storto non resta niente «in scorrimento»
+            self._butta_vecchi()
+            raise
         if slide:
             self._slide_avvia(avanti=nuova is not None)
 
     # ---- animazione: la pagina nuova scorre da destra (avanti) o quella vecchia esce verso destra (indietro) ----
     def _slide_avvia(self, avanti):
-        self._slide_att = False
         vecchio = self._vecchi_cv[-1][0] if self._vecchi_cv else None
         nuovo = self.cv
         if vecchio is None or vecchio is nuovo:
-            self._butta_vecchi()
+            self._slide_fine({}, nuovo, vecchio)
             return
         tok = self._anim_tok
         stato = {}
         try:
-            self.root.update_idletasks()
             Wp, Hp = max(2, self.root.winfo_width()), max(2, self.root.winfo_height())
             L = self._px(LARG_LATERALE) + 1
             mobile = nuovo if avanti else vecchio     # quello che si muove (la barra laterale resta ferma)
             if not avanti:
-                nuovo.lower(vecchio)                   # sotto: si scopre man mano
+                tk.Misc.lower(nuovo, vecchio)          # sotto (Canvas.lower sposterebbe i disegni, non il canvas)
             mobile.configure(scrollregion=(0, 0, Wp, Hp))
             ombra = None
             if avanti:   # un'ombra leggera sul bordo sinistro della pagina che arriva
@@ -5641,13 +5653,13 @@ class App:
         m.xview_moveto(L / float(Wp))
 
     def _slide_fine(self, stato, nuovo, vecchio):
+        if nuovo is not self.cv:   # uno scorrimento già superato da una pagina più nuova: ci pensa quella
+            return
         self._slide_att = False
         try:
-            m = stato.get("mobile")
-            if m is not None and m is nuovo:
-                m.place_configure(x=0, y=0, width=0, relwidth=1, relheight=1)
-                m.xview_moveto(0)
-                m.configure(scrollregion="")
+            nuovo.place_configure(x=0, y=0, width=0, relwidth=1, relheight=1)   # la pagina nuova torna sempre a posto
+            nuovo.xview_moveto(0)
+            nuovo.configure(scrollregion="")
             nuovo.delete("ombra")
         except Exception:
             pass
@@ -5738,13 +5750,13 @@ class App:
 
         def contenuto():
             self._imp_testata("", True)
-            self._riga_menu(yA, 0, "agg", ((61, 111, 255), (127, 66, 247)), "Aggiornamento software", stato,
+            self._riga_menu(yA, 0, "agg", ((61, 111, 255), (127, 66, 247)), "Info", stato,
                             lambda: self._scena_impostazioni("agg"), pallino=bool(self._agg))
             self._riga_menu(yB, 0, "rec", ((255, 77, 90), (255, 138, 92)), "Registrazione",
                             "Testo digitato, barra, modalità avanzata", lambda: self._scena_impostazioni("registrazione"))
             self.cv.create_line(self._px(CX + 70), self._px(yB[1]), self._px(CX + CW - 20), self._px(yB[1]), fill=c["linea"])
             self._riga_menu(yB, 1, "img", ((139, 92, 246), (193, 58, 242)), "Qualità delle immagini", riass_q,
-                            self._scena_compressione)
+                            lambda: self._scena_impostazioni("qualita"))
             self._riga_menu(yC, 0, "tema", ((236, 72, 153), (245, 158, 11)), "Aspetto e lingua",
                             f"{tema} · {dict(LINGUE)[LINGUA]}", lambda: self._scena_impostazioni("aspetto"))
             self.cv.create_line(self._px(CX + 70), self._px(yC[1]), self._px(CX + CW - 20), self._px(yC[1]), fill=c["linea"])
@@ -5822,6 +5834,44 @@ class App:
             self._bottone(X1 - 130, ry(2) - 17, 130, 34, "Reimposta", self._reimposta_finestra, font=FONT)
         return contenuto, ys[-1] + 36
 
+    # ---- Qualità delle immagini ----
+    def _imp_qualita(self):
+        c = self.c
+        X0, X1 = CX + 20, CX + CW - 20
+        moz = self.cfg.get("jpeg_motore") == "mozjpeg"
+        altezze = (62, 84, 84, 62) if moz else (62,)
+        ys = self._imp_card(96, altezze)
+        q = _limita(self.cfg.get("moz_qualita"), 10, 90, 30)
+        sc = _limita(self.cfg.get("moz_scala"), 50, 100, 100)
+
+        def contenuto():
+            self._imp_testata("Qualità delle immagini", False)
+            self._imp_linee(ys)
+            self._testo(X0, ys[0] + 31, "Metodo", FONT, anchor="w")
+            self._pillole(X1 - 248, ys[0] + 15, ["Standard", "MozJPEG"], "MozJPEG" if moz else "Standard",
+                          self._imposta_motore, w=120, h=32, gap=8)
+            if not moz:
+                self._testo(X0, ys[-1] + 18, "MozJPEG crea immagini molto più leggere a parità di nitidezza.",
+                            FONT_S, c["mut"], width=X1 - X0)
+                return
+            t_q = self._testo(X0, ys[1] + 18, f"Qualità: {q}", FONT)
+            self._cursore(X0, ys[1] + 46, X1 - X0, 10, 90, q, 5,
+                          lambda v: self.cv.itemconfig(t_q, text=f"Qualità: {v}"),
+                          lambda v: self._salva_moz("moz_qualita", v))
+            t_s = self._testo(X0, ys[2] + 18, f"Dimensione: {sc}%", FONT)
+            self._cursore(X0, ys[2] + 46, X1 - X0, 50, 100, sc, 5,
+                          lambda v: self.cv.itemconfig(t_s, text=f"Dimensione: {v}%"),
+                          lambda v: self._salva_moz("moz_scala", v))
+            self._testo(X0, ys[3] + 31, "Colori", FONT, anchor="w")
+            self._pillole(X1 - 200, ys[3] + 15, ["4:2:0", "4:4:4"], "4:4:4" if self.cfg.get("moz_444") else "4:2:0",
+                          self._imposta_444, w=96, h=32, gap=8)
+            self._testo(X0, ys[-1] + 18, "Per il testo piccolo: qualità 30, dimensione 100%, 4:4:4.", FONT_S, c["mut"],
+                        width=X1 - X0)
+            if cjpeg_percorso() is None:
+                self._testo(X0, ys[-1] + 44, "MozJPEG non è incluso in questa copia: userò il metodo standard.",
+                            FONT_S, c["err"], width=X1 - X0)
+        return contenuto, ys[-1] + 90
+
     # ---- Cartelle e backup ----
     def _imp_progetti(self):
         c = self.c
@@ -5894,20 +5944,20 @@ class App:
         y_btn = y_card + h_card + 20
 
         def contenuto():
-            self._imp_testata("Aggiornamento software", False)
+            self._imp_testata("Info", False)
             # banner con sfumatura (come la copertina di un aggiornamento)
             ban = self.cv.create_image(self._px(CX), self._px(y_banner), anchor="nw", image=self._foto(
                 img_banner_agg(self._px(CW), self._px(h_banner), _rgb(c["acc1"]), _rgb(c["acc2"]))))
             bianco = "#ffffff"
             if nuova:
                 self._testo(CX + 26, y_banner + 28, "NUOVA VERSIONE", FONT_SB, "#dfe6ff")
-                self._testo(CX + 26, y_banner + 46, nuova["versione"], ("Segoe UI Semibold", 44), bianco)
-                self._testo(CX + 26, y_banner + 118, f"Hai la {VERSION}  ·  versione stabile", FONT, "#e7ecff")
+                self._testo(CX + 26, y_banner + 44, nuova["versione"], ("Segoe UI Semibold", 44), bianco)
+                self._testo(CX + 26, y_banner + 126, f"Hai la {VERSION}  ·  versione stabile", FONT, "#e7ecff")
             else:
                 self.cv.create_image(self._px(CX + 46), self._px(y_banner + 56), anchor="center",
                                      image=self._foto(img_icona_imp("spunta", self._px(54), (255, 255, 255))))
-                self._testo(CX + 26, y_banner + 100, "Sei aggiornato", ("Segoe UI Semibold", 22), bianco)
-                self._testo(CX + 26, y_banner + 134, f"Versione {VERSION}", FONT, "#e7ecff")
+                self._testo(CX + 26, y_banner + 90, "Sei aggiornato", ("Segoe UI Semibold", 22), bianco)
+                self._testo(CX + 26, y_banner + 132, f"Versione {VERSION}", FONT, "#e7ecff")
             # novità
             if nuova and note:
                 y = y_card + 20
@@ -6581,44 +6631,8 @@ class App:
         disegna(valore)
 
     def _scena_compressione(self):
-        c = self.c
-        moz = self.cfg.get("jpeg_motore") == "mozjpeg"
-        self._scena("compressione", LARG_PAG, self._h_vis())
-        self.root.title(f"Compressione JPEG · {APP}")
-        self._pannello_laterale()
-        self._sfondo_pronto()
-        self._navigazione("impostazioni")
-        self._link(CX, 24, "‹  Indietro", self._scena_impostazioni, font=FONT)
-        self._aiuto(CX + CW - 9, 31, "qualita")
-        self._testo(CX, 58, "Compressione JPEG", FONT_T)
-
-        self._etichetta(CX, 104, "Metodo")
-        self._pillole(CX, 126, ["Standard", "MozJPEG"], "MozJPEG" if moz else "Standard",
-                      self._imposta_motore, w=120)
-        self.root.bind("<Escape>", lambda _e: self._scena_impostazioni())
-        if not moz:
-            self._testo(CX, 176, "MozJPEG crea immagini molto più leggere a parità di nitidezza.",
-                        FONT_S, c["mut"], width=CW)
-            return
-
-        q = _limita(self.cfg.get("moz_qualita"), 10, 90, 30)
-        sc = _limita(self.cfg.get("moz_scala"), 50, 100, 100)
-        t_q = self._testo(CX, 176, f"Qualità: {q}", FONT)
-        self._cursore(CX, 200, CW, 10, 90, q, 5,
-                      lambda v: self.cv.itemconfig(t_q, text=f"Qualità: {v}"),
-                      lambda v: self._salva_moz("moz_qualita", v))
-        t_s = self._testo(CX, 244, f"Dimensione: {sc}%", FONT)
-        self._cursore(CX, 268, CW, 50, 100, sc, 5,
-                      lambda v: self.cv.itemconfig(t_s, text=f"Dimensione: {v}%"),
-                      lambda v: self._salva_moz("moz_scala", v))
-
-        self._etichetta(CX, 312, "Colori")
-        self._pillole(CX, 334, ["4:2:0", "4:4:4"], "4:4:4" if self.cfg.get("moz_444") else "4:2:0",
-                      self._imposta_444, w=96)
-        self._testo(CX, 384, "Per il testo piccolo: qualità 30, dimensione 100%, 4:4:4.", FONT_S, c["mut"], width=CW)
-        if cjpeg_percorso() is None:
-            self._testo(CX, 424, "MozJPEG non è incluso in questa copia: userò il metodo standard.",
-                        FONT_S, c["err"], width=CW)
+        """La qualità delle immagini è una pagina delle Impostazioni (scorre come le altre)."""
+        self._scena_impostazioni("qualita")
 
     def _salva_moz(self, chiave, valore):
         self.cfg[chiave] = int(valore)
@@ -6630,12 +6644,12 @@ class App:
         if self.cfg.get("modalita_corrente") not in attive:  # es. era «Normale» e ora c'è solo Minima/MozJPEG
             self.cfg["modalita_corrente"] = "MozJPEG" if "MozJPEG" in attive else "Normale"
         salva_config(self.cfg)
-        self._scena_compressione()
+        self._scena_impostazioni("qualita")
 
     def _imposta_444(self, nome):
         self.cfg["moz_444"] = nome == "4:4:4"
         salva_config(self.cfg)
-        self._scena_compressione()
+        self._scena_impostazioni("qualita")
 
     def _imposta_tema(self, nome):
         global TEMA_HTML

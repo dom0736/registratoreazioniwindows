@@ -8,7 +8,7 @@ Nato per rivedere a casa le lezioni di Cisco Packet Tracer, funziona con qualsia
 
 <p align="center"><img src="screenshot/home.jpeg" alt="Schermata iniziale" width="640"></p>
 
-**Vai a:** [Scaricare](#scaricare-lexe) · [Uso](#uso) · [Cosa fa](#cosa-fa) · [Demo](#demo-interattiva) · [Novità](#novità-della-versione-30) · [Impostazioni](#impostazioni) · [Privacy](#privacy) · [Segnalazioni](#open-source-e-segnalazioni) · [Costruirlo da soli](#costruirlo-da-soli)
+**Vai a:** [Scaricare](#scaricare-lexe) · [Uso](#uso) · [Cosa fa](#cosa-fa) · [Demo](#demo-interattiva) · [Novità](#novità-della-versione-31) · [Impostazioni](#impostazioni) · [Privacy](#privacy) · [Segnalazioni](#open-source-e-segnalazioni) · [Costruirlo da soli](#costruirlo-da-soli)
 
 ## Scaricare l'exe
 1. Vai su **Releases** (colonna a destra del repository) e scarica `RegistratoreAzioni.exe` dell'ultima versione.
@@ -60,16 +60,30 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 
 <p align="center"><img src="screenshot/benvenuto.jpeg" alt="Benvenuto al primo avvio" width="560"></p>
 
-## Novità della versione 3.0
-- **Impostazioni a gruppi, come sul telefono**: un elenco con icone (Aggiornamento software, Registrazione, Qualità delle immagini, Aspetto e lingua, Cartelle e backup, Notifiche e avvisi, Demo). Ogni gruppo apre una pagina che scorre da destra; la freccia rotonda in alto a sinistra (o Esc) torna indietro con l'animazione inversa.
-- **Pagina dell'aggiornamento**: riquadro colorato con la nuova versione, «Cosa cambia» rispetto alla tua (preso dalle note della release) e i pulsanti **Scarica ora**, **Più tardi** e «Salta questa versione». Il pallino rosso resta anche dopo un riavvio.
+## Novità della versione 3.1
+
+Solo correzioni:
+
+- **Scorrimento delle Impostazioni**: tornando indietro (freccia rotonda o Esc) l'animazione non partiva e scriveva un errore nel log («Scorrimento non avviato»); ora la pagina esce verso destra come previsto.
+- **Barra laterale ferma**: durante lo scorrimento a volte spariva e riappariva; ora resta al suo posto.
+- **Pagina «Info»** (prima «Aggiornamento software»): il testo «Sei aggiornato» non si sovrappone più a «Versione…»; il nome è più semplice e dentro ci sono ancora le novità e i pulsanti per aggiornare.
+- **Qualità delle immagini** scorre come le altre pagine delle Impostazioni (prima compariva con la vecchia animazione).
+- **Demo**: corretta la barretta con gli «Ultimi passi» (le righe uscivano dal riquadro); quando l'elemento da cliccare è fuori schermo la demo scorre da sola fino a lì.
+
+<details>
+<summary><b>Versione 3.0</b></summary>
+
+### Versione 3.0
+- **Impostazioni a gruppi, come sul telefono**: un elenco con icone (Info, Registrazione, Qualità delle immagini, Aspetto e lingua, Cartelle e backup, Notifiche e avvisi, Demo). Ogni gruppo apre una pagina che scorre da destra; la freccia rotonda in alto a sinistra (o Esc) torna indietro con l'animazione inversa.
+- **Pagina «Info» (aggiornamenti)**: riquadro colorato con la nuova versione, «Cosa cambia» rispetto alla tua (preso dalle note della release) e i pulsanti **Scarica ora**, **Più tardi** e «Salta questa versione». Il pallino rosso resta anche dopo un riavvio.
 - **MozJPEG di partenza**: i nuovi utenti partono con MozJPEG (le impostazioni già salvate non cambiano).
 - **Salvataggio nella pagina HTML**: quando premi «Salva copia» lo sfondo si scurisce e compare una finestra «Salvataggio in corso» con barra di avanzamento e, premendo «Mostra i dettagli», immagini copiate, elementi che mancano e file in corso.
 - **Pagina HTML in inglese**: corretto un apice che bloccava lo script della pagina quando la lingua era English.
 
 - **Correzioni dal log**: ora non possono più comparire gli errori `unknown option "-image"` (cambio schermata con il mouse sopra), `invalid command name …listbox` (barra trascinata mentre si cambia schermata) e `BitBlt` (lo schermo non leggibile per un momento: il programma aspetta e riprova, senza notifiche).
 - **Demo aggiornata** (italiano e inglese): benvenuto, notifiche, lingua, avvisi, Segnala e «Sposta in…».
-- **Demo**: corretta la barretta con gli «Ultimi passi» (le righe uscivano dal riquadro); quando l'elemento da cliccare è fuori schermo la demo scorre da sola fino a lì.
+
+</details>
 
 <details>
 <summary><b>Versioni precedenti</b> (2.0 – 2.11)</summary>
@@ -136,7 +150,7 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 </details>
 
 ## Impostazioni
-Dentro il programma, **Impostazioni** è un elenco a gruppi (Aggiornamento software, Registrazione, Qualità delle immagini, Aspetto e lingua, Cartelle e backup, Notifiche e avvisi, Demo): ci trovi cartella dei progetti, tema, lingua, nascondere la barra dagli screenshot e **Testo digitato** (se lo spegni compare un avviso: restano solo pallini al posto delle lettere).
+Dentro il programma, **Impostazioni** è un elenco a gruppi (Info, Registrazione, Qualità delle immagini, Aspetto e lingua, Cartelle e backup, Notifiche e avvisi, Demo): ci trovi cartella dei progetti, tema, lingua, nascondere la barra dagli screenshot e **Testo digitato** (se lo spegni compare un avviso: restano solo pallini al posto delle lettere).
 Il file `%APPDATA%\RegistratoreAzioni\config.json` contiene anche le qualità, i tasti (`tasto_pausa`, `tasto_fine`),
 la pausa che chiude un passo di testo (`pausa_digitazione_sec`), `registra_testo_digitato`, `nascondi_barra`, il tema, la compressione (`jpeg_motore`, `moz_qualita`, `moz_scala`, `moz_444`) e le macchine virtuali (`modalita_vm`, `vm_ritaglia`, `vm_osserva`).
 
