@@ -6,6 +6,17 @@ e alla fine crea una pagina HTML con tutti i passi, le descrizioni modificabili 
 
 Nato per rivedere a casa le lezioni di Cisco Packet Tracer, funziona con qualsiasi programma.
 
+## Screenshot
+
+<p align="center">
+  <img src="screenshot/benvenuto.jpeg" alt="Benvenuto" width="800"><br>
+  <img src="screenshot/home.jpeg" alt="Home" width="800"><br>
+  <img src="screenshot/sezioni.jpeg" alt="Sezioni" width="800"><br>
+  <img src="screenshot/barra.png" alt="Barra" width="800"><br>
+  <img src="screenshot/index.jpeg" alt="Indice" width="800">
+</p>
+
+
 ## Demo interattiva
 Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni (come si usa, un solo programma, registrazione avanzata, barretta, pagina HTML, sezioni, riprendere, backup, impostazioni, finestra e menu, avanzate). Aprendone una, il programma si muove da solo in finestre simulate e ogni passo viene spiegato: si clicca sull'elemento che lampeggia, oppure si preme Avanti, senza registrare niente.
 - Si apre da **Impostazioni → Demo interattiva → Apri**, dal pulsante ▶ in alto nella Guida e dai pulsanti «Guarda la demo» di ogni sezione della Guida.
