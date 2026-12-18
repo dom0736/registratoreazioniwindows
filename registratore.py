@@ -42,7 +42,7 @@ from pynput.keyboard import Key
 from pynput.mouse import Button
 
 APP = "Registratore Azioni"
-VERSION = "3.1"
+VERSION = "3.2"
 # Aggiornamenti: il programma guarda le Releases di GitHub e AVVISA (non scarica e non sostituisce niente).
 # Conta solo una release «stabile»: non in bozza, non marcata «pre-release» e con la parola «stabile» nel titolo o nella descrizione.
 GITHUB_REPO = "dom0736/registratoreazioniwindows"
@@ -4452,6 +4452,7 @@ class App:
         if getattr(self, "_slide_att", False):   # la pagina sta scorrendo: il canvas vecchio serve ancora
             return
         vecchi, self._vecchi_cv = self._vecchi_cv, []
+        self._refs_vecchi = []
         for cv, widgets in vecchi:
             for wd in widgets:
                 try:
@@ -4527,6 +4528,9 @@ class App:
             # Si disegna su un canvas nuovo, messo sopra quello vecchio: il vecchio resta visibile finché il nuovo
             # non è pronto, quindi non c'è mai un momento «vuoto» (era quello a lampeggiare).
             self._vecchi_cv.append((self.cv, list(self._widgets)))
+            # le immagini del canvas vecchio devono restare vive finché si vede: se Python le libera, Tk le svuota
+            # (sfondo e icone della barra laterale sparirebbero a metà scorrimento)
+            self._refs_vecchi = getattr(self, "_refs_vecchi", []) + list(self._refs)
             self.cv = self._nuovo_canvas()
             self.root.after(120, self._butta_vecchi)
         else:

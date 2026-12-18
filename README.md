@@ -8,7 +8,7 @@ Nato per rivedere a casa le lezioni di Cisco Packet Tracer, funziona con qualsia
 
 <p align="center"><img src="screenshot/home.jpeg" alt="Schermata iniziale" width="640"></p>
 
-**Vai a:** [Scaricare](#scaricare-lexe) · [Uso](#uso) · [Cosa fa](#cosa-fa) · [Demo](#demo-interattiva) · [Novità](#novità-della-versione-31) · [Impostazioni](#impostazioni) · [Privacy](#privacy) · [Segnalazioni](#open-source-e-segnalazioni) · [Costruirlo da soli](#costruirlo-da-soli)
+**Vai a:** [Scaricare](#scaricare-lexe) · [Uso](#uso) · [Cosa fa](#cosa-fa) · [Demo](#demo-interattiva) · [Novità](#novità-della-versione-32) · [Impostazioni](#impostazioni) · [Privacy](#privacy) · [Segnalazioni](#open-source-e-segnalazioni) · [Costruirlo da soli](#costruirlo-da-soli)
 
 ## Scaricare l'exe
 1. Vai su **Releases** (colonna a destra del repository) e scarica `RegistratoreAzioni.exe` dell'ultima versione.
@@ -60,7 +60,17 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 
 <p align="center"><img src="screenshot/benvenuto.jpeg" alt="Benvenuto al primo avvio" width="560"></p>
 
-## Novità della versione 3.1
+## Novità della versione 3.2
+
+Solo correzioni:
+
+- Correzioni generali all'animazione delle Impostazioni: la barra laterale resta ferma anche con lo sfondo e le icone mentre la pagina scorre.
+- Demo (italiano e inglese): sistemata la logica della pausa nella parte della barretta.
+
+<details>
+<summary><b>Versione 3.1</b></summary>
+
+### Versione 3.1
 
 Solo correzioni:
 
@@ -69,6 +79,8 @@ Solo correzioni:
 - **Pagina «Info»** (prima «Aggiornamento software»): il testo «Sei aggiornato» non si sovrappone più a «Versione…»; il nome è più semplice e dentro ci sono ancora le novità e i pulsanti per aggiornare.
 - **Qualità delle immagini** scorre come le altre pagine delle Impostazioni (prima compariva con la vecchia animazione).
 - **Demo**: corretta la barretta con gli «Ultimi passi» (le righe uscivano dal riquadro); quando l'elemento da cliccare è fuori schermo la demo scorre da sola fino a lì.
+
+</details>
 
 <details>
 <summary><b>Versione 3.0</b></summary>
