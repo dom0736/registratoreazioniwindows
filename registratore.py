@@ -42,7 +42,7 @@ from pynput.keyboard import Key
 from pynput.mouse import Button
 
 APP = "Registratore Azioni"
-VERSION = "3.2"
+VERSION = "3.3"
 # Aggiornamenti: il programma guarda le Releases di GitHub e AVVISA (non scarica e non sostituisce niente).
 # Conta solo una release «stabile»: non in bozza, non marcata «pre-release» e con la parola «stabile» nel titolo o nella descrizione.
 GITHUB_REPO = "dom0736/registratoreazioniwindows"
@@ -161,6 +161,7 @@ EN = {
     "Nuova versione disponibile": "New version available", "Ricordamelo dopo": "Remind me later",
     "Salta questa versione": "Skip this version", "Disattiva gli avvisi": "Turn off notifications",
     "Avvisi spenti. Li riaccendi in Impostazioni.": "Notifications off. You can turn them back on in Settings.",
+    "Sensibilità": "Sensitivity", "Meno passi": "Fewer steps", "Più passi": "More steps", "Definitivo": "Permanent",
     "Info": "About", "Aggiornamento software": "Software update", "Registrazione": "Recording", "Qualità delle immagini": "Image quality",
     "Aspetto e lingua": "Appearance and language", "Cartelle e backup": "Folders and backups",
     "Notifiche e avvisi": "Notifications and alerts", "Si apre nel browser": "Opens in the browser",
@@ -245,7 +246,7 @@ _PATTERNS = [
     ("{} passi", "{} steps"), ("{} passi registrati", "{} steps recorded"), ("✓ {} passo salvato.{*}", "✓ {} step saved.{*}"), ("✓ {} passi salvati.{*}", "✓ {} steps saved.{*}"),
     ("{} registrazioni", "{} recordings"), ("{} in questa ripresa", "{} in this resume"),
     ("Progetto «{}»", "Project “{}”"), ("Fine · {}", "Stop · {}"), ("In pausa · {}", "Paused · {}"),
-    ("Qualità: {}", "Quality: {}"), ("Dimensione: {}%", "Size: {}%"),
+    ("Qualità: {}", "Quality: {}"), ("Sensibilità: {}", "Sensitivity: {}"), ("Dimensione: {}%", "Size: {}%"),
     ("Sezione «{}» creata. Ora è vuota.", "Section “{}” created. It is empty now."),
     ("Riprendi registrerà: {*}.", "Resume will record: {*}."), ("Spostata in {*}.", "Moved to {*}."),
     ("Dove metto «{}»?", "Where do I put “{}”?"), ("Ripristinato come «{}».", "Restored as “{}”."),
@@ -476,6 +477,7 @@ TEMA_HTML = "scuro"  # tema di partenza delle pagine HTML (lo sceglie l'utente n
 
 # Barretta di registrazione: larghezza normale, larghezza e altezza con il pannello degli ultimi passi
 BARRA_STRETTA, BARRA_LARGA = 224, 310
+SENS_ALTEZZA = 164   # spazio sotto la barra per lo slider della sensibilità (registrazione avanzata)
 PASSI_RIGHE, PASSI_RIGA = 5, 36
 PASSI_ALTEZZA = 12 + PASSI_RIGHE * PASSI_RIGA + 16  # spazio sotto la barra (riga «Solo …» compresa)
 
@@ -577,6 +579,7 @@ CONFIG_DEFAULT = {
     "benvenuto_visto": False,   # True dopo il popup «sembra la tua prima volta qui»
     "modalita_vm": False,       # True = nella schermata iniziale compare «Macchine virtuali» (Impostazioni)
     "vm_ritaglia": True,        # in modalità macchine virtuali: screenshot della sola finestra del programma (con tutte le sue finestre)
+    "vm_sensib": 5,             # modalità avanzata: sensibilità al cambiamento dello schermo, da 1 (poche) a 10 (molte schermate)
     "vm_osserva": True,         # in modalità VM: salva un passo «Schermata cambiata» quando lo schermo della macchina cambia
     "barra_chiusa": False,      # barra laterale ridotta alle sole icone
     "animazioni": True,         # dissolvenza e piccolo scorrimento quando si cambia schermata
@@ -1714,6 +1717,13 @@ def _istanza_unica() -> bool:
 
 
 
+def soglia_da_sens(s) -> float:
+    """Sensibilità 1-10 -> quota di punti che deve cambiare perché lo schermo conti come «cambiato».
+    5 è il valore di sempre (1,5%); ogni punto in più dimezza la soglia ogni 1,5 gradini."""
+    s = _limita(s, 1, 10, 5)
+    return 0.015 * 2 ** ((5 - s) / 1.5)
+
+
 class DetectoreCambi:
     """Dice quando lo schermo di una macchina virtuale è cambiato (e si è fermato).
     Serve perché, quando la macchina virtuale «prende» tastiera e mouse, Windows non fa più arrivare i clic
@@ -1723,6 +1733,7 @@ class DetectoreCambi:
 
     def __init__(self, stabile=0.7, massimo=5.0, pausa=1.5):
         self.stabile, self.massimo, self.pausa = stabile, massimo, pausa
+        self.soglia = self.SOGLIA   # cambiabile mentre registra (slider della sensibilità)
         self.inizio = 0.0   # quando è cominciato l'ultimo cambiamento
         self.ultimo = -1e9
         self.serie = 0      # passi di fila a poca distanza: se lo schermo non smette mai di cambiare si rallenta
@@ -1746,10 +1757,10 @@ class DetectoreCambi:
             self.in_cambio = None
             return False
         if self.in_cambio is None:
-            if self.differenza(imp, self.base) >= self.SOGLIA:
+            if self.differenza(imp, self.base) >= self.soglia:
                 self.in_cambio, self.prec, self.fermo_da = ora, imp, ora
             return False
-        if self.differenza(imp, self.prec) >= self.SOGLIA / 4:  # si muove ancora: aspetto
+        if self.differenza(imp, self.prec) >= self.soglia / 4:  # si muove ancora: aspetto
             self.prec, self.fermo_da = imp, ora
         fermo = ora - self.fermo_da >= self.stabile
         pausa = min(8.0, self.pausa * (1 + self.serie))
@@ -1770,6 +1781,7 @@ class Registratore:
         filtro = filtro or {}
         self.modo_filtro = filtro.get("modo") if filtro.get("modo") in ("solo", "tranne") else "tutto"
         self.apps_filtro = {str(a).lower() for a in filtro.get("app", ()) if a}
+        self.sens_vm = _limita(cfg.get("vm_sensib"), 1, 10, 5)   # sensibilità dell'osservatore (si cambia dalla barretta)
         self.vm = bool(vm)          # modalità macchine virtuali: screenshot della finestra del programma, intera
         self.nome_modo = nome_modo
         self.modo = modo
@@ -2161,6 +2173,7 @@ class Registratore:
                         ImageDraw.Draw(imp).rectangle([(l - reg["left"]) * sx - 1, (t - reg["top"]) * sy - 1,
                                                        (r_ - reg["left"]) * sx + 1, (b_ - reg["top"]) * sy + 1],
                                                       fill=128)
+                    det.soglia = soglia_da_sens(getattr(self, "sens_vm", 5))
                     if det.passo(imp, time.time()):
                         if self.t_ultimo_input >= det.inizio - 1.5:
                             continue  # c'è già un passo per clic/tasto: non ne faccio un altro per lo stesso cambio
@@ -4335,6 +4348,8 @@ class App:
         # "app" = nomi degli exe in minuscolo. Non si salva: a ogni avvio si riparte da «Tutto lo schermo».
         self.filtro_app = {"modo": "tutto", "app": []}
         self.mostra_passi = False   # pannello «ultimi passi» aperto sulla barretta
+        self.mostra_sens = False    # pannello della sensibilità (solo registrazione avanzata)
+        self._sens_orig = 5
         self._firma_passi = None
         self.in_chiusura = False
         self.scena = ""
@@ -5613,17 +5628,6 @@ class App:
             if not avanti:
                 tk.Misc.lower(nuovo, vecchio)          # sotto (Canvas.lower sposterebbe i disegni, non il canvas)
             mobile.configure(scrollregion=(0, 0, Wp, Hp))
-            ombra = None
-            if avanti:   # un'ombra leggera sul bordo sinistro della pagina che arriva
-                ig = Image.new("RGBA", (self._px(18), Hp), (0, 0, 0, 0))
-                px_ = ig.load()
-                for x in range(ig.width):
-                    a = int(70 * (1 - x / ig.width) ** 2)
-                    for y in range(Hp):
-                        px_[x, y] = (0, 0, 0, a)
-                foto = self._ImageTk.PhotoImage(ig)
-                self._refs.append(foto)
-                ombra = nuovo.create_image(L, 0, image=foto, anchor="nw", tags=("ombra",))
             stato.update(Wp=Wp, L=L, mobile=mobile, t0=time.time())
             self._slide_pos(stato, Wp - L if avanti else 0)
         except Exception:
@@ -5935,7 +5939,7 @@ class App:
         if nuova:
             for v, righe in (nuova.get("note") or [])[:3]:
                 note.append((str(v), [str(r) for r in righe][:6]))
-        y_banner, h_banner = 96, 168
+        y_banner, h_banner = 96, 190
         y_card = y_banner + h_banner + 16
         if nuova and note:
             h_card = 22 + 26
@@ -5956,12 +5960,12 @@ class App:
             if nuova:
                 self._testo(CX + 26, y_banner + 28, "NUOVA VERSIONE", FONT_SB, "#dfe6ff")
                 self._testo(CX + 26, y_banner + 44, nuova["versione"], ("Segoe UI Semibold", 44), bianco)
-                self._testo(CX + 26, y_banner + 126, f"Hai la {VERSION}  ·  versione stabile", FONT, "#e7ecff")
+                self._testo(CX + 26, y_banner + 142, f"Hai la {VERSION}  ·  versione stabile", FONT, "#e7ecff")
             else:
                 self.cv.create_image(self._px(CX + 46), self._px(y_banner + 56), anchor="center",
                                      image=self._foto(img_icona_imp("spunta", self._px(54), (255, 255, 255))))
-                self._testo(CX + 26, y_banner + 90, "Sei aggiornato", ("Segoe UI Semibold", 22), bianco)
-                self._testo(CX + 26, y_banner + 132, f"Versione {VERSION}", FONT, "#e7ecff")
+                self._testo(CX + 26, y_banner + 92, "Sei aggiornato", ("Segoe UI Semibold", 22), bianco)
+                self._testo(CX + 26, y_banner + 148, f"Versione {VERSION}", FONT, "#e7ecff")
             # novità
             if nuova and note:
                 y = y_card + 20
@@ -7312,8 +7316,12 @@ class App:
 
     def _scena_registrazione(self, prima_volta=False, ridisegna=False):
         c = self.c
-        larg = BARRA_LARGA if self.mostra_passi else BARRA_STRETTA
-        alt = 40 + (PASSI_ALTEZZA if self.mostra_passi else 0)
+        vm = bool(self.rec and self.rec.vm)
+        if prima_volta:
+            self.mostra_sens = False
+        sens = self.mostra_sens and vm and not self.mostra_passi
+        larg = BARRA_LARGA if (self.mostra_passi or sens) else BARRA_STRETTA + (34 if vm else 0)
+        alt = 40 + (PASSI_ALTEZZA if self.mostra_passi else SENS_ALTEZZA if sens else 0)
         self._scena("rec", larg, alt, "rec_resta" if ridisegna else "alto_dx", senza_bordo=True)
         W, H = self._px(self.w), self._px(self.h)
         barra = (22, 31, 45) if self.tema == "scuro" else (241, 244, 250)
@@ -7328,6 +7336,10 @@ class App:
         self._cerchio(x_lista, 20, 28, "btn_l", self._toggle_passi,
                       lambda: "Nascondi i passi" if self.mostra_passi else "Ultimi passi")
         self._icona_lista(x_lista, 20)
+        if vm:   # registrazione avanzata: tasto per regolare la sensibilità
+            x_sens = larg - 128
+            self._cerchio(x_sens, 20, 28, "btn_s", self._toggle_sens, lambda: "Sensibilità")
+            self._icona_sens(x_sens, 20)
         self._cerchio(x_pausa, 20, 28, "btn_p", self._toggle_pausa,
                       lambda: ("Riprendi" if self.rec and self.rec.paused else "Pausa")
                       + f" · {str(self.cfg.get('tasto_pausa', 'f10')).upper()}")
@@ -7335,6 +7347,8 @@ class App:
                       lambda: f"Fine · {str(self.cfg.get('tasto_fine', 'f9')).upper()}")
         self.cv.create_rectangle(self._px(x_fine - 5), self._px(15), self._px(x_fine + 5), self._px(25),
                                  fill=c["rec"], width=0, tags=("btn_f",))
+        if sens:
+            self._disegna_sens(larg)
         self.cv.tag_bind("drag", "<Button-1>", self._drag_inizio)
         self.cv.tag_bind("drag", "<B1-Motion>", self._drag_muovi)
         self._ico_stato = None
@@ -7362,9 +7376,62 @@ class App:
             self.cv.create_rectangle(self._px(cx - 6), self._px(cy + dy - 1), self._px(cx + 6), self._px(cy + dy + 1),
                                      fill=self.c["fg"], width=0, tags=("btn_l",))
 
+    def _icona_sens(self, cx, cy):
+        """Due righe con il pallino: il pulsante della sensibilità."""
+        for dy, dx in ((-4, 3), (4, -3)):
+            self.cv.create_line(self._px(cx - 7), self._px(cy + dy), self._px(cx + 7), self._px(cy + dy),
+                                fill=self.c["fg"], width=self._px(2), tags=("btn_s",))
+            self.cv.create_oval(self._px(cx + dx - 3), self._px(cy + dy - 3), self._px(cx + dx + 3),
+                                self._px(cy + dy + 3), fill=self.c["fg"], width=0, tags=("btn_s",))
+
+    def _toggle_sens(self):
+        if not self.rec or self.scena != "rec" or not self.rec.vm:
+            return
+        if self.mostra_sens:
+            self.rec.sens_vm = self._sens_orig   # chiuso senza salvare: torna il valore di prima
+            self.mostra_sens = False
+        else:
+            self._sens_orig = self.rec.sens_vm
+            self.mostra_passi = False
+            self.mostra_sens = True
+        self._scena_registrazione(ridisegna=True)
+
+    def _disegna_sens(self, larg):
+        """Pannello sotto la barra: slider della sensibilità (vale subito) e due tasti per tenerla."""
+        c = self.c
+        x0, w = 16, larg - 32
+        self.cv.create_line(self._px(14), self._px(40), self._px(self.w - 14), self._px(40), fill=c["linea"])
+        v0 = self.rec.sens_vm
+        t_s = self._testo(x0, 52, f"Sensibilità: {v0}", FONT_SB)
+
+        def cambia(v):
+            if self.rec:
+                self.rec.sens_vm = v
+            self.cv.itemconfig(t_s, text=f"Sensibilità: {v}")
+        self._cursore(x0, 76, w, 1, 10, v0, 1, cambia, lambda v: None)
+        self._testo(x0, 100, "Meno passi", FONT_S, c["mut"])
+        self._testo(larg - 16, 100, "Più passi", FONT_S, c["mut"], anchor="ne")
+        bw = (w - 8) // 2
+        self._bottone(x0, 126, bw, 30, "Salva", lambda: self._sens_salva(False), font=FONT_SB)
+        self._bottone(x0 + bw + 8, 126, bw, 30, "Definitivo", lambda: self._sens_salva(True), primario=True,
+                      font=FONT_SB)
+
+    def _sens_salva(self, definitivo):
+        """Salva = vale per questa registrazione. Definitivo = diventa anche il valore di partenza di quelle future."""
+        if not self.rec or self.scena != "rec":
+            return
+        if definitivo:
+            self.cfg["vm_sensib"] = int(self.rec.sens_vm)
+            salva_config(self.cfg)
+        self.mostra_sens = False
+        self._scena_registrazione(ridisegna=True)
+
     def _toggle_passi(self):
         if not self.rec or self.scena != "rec":
             return
+        if self.mostra_sens:   # un pannello alla volta: la sensibilità non salvata torna com'era
+            self.rec.sens_vm = self._sens_orig
+            self.mostra_sens = False
         self.mostra_passi = not self.mostra_passi
         self._scena_registrazione(ridisegna=True)
 

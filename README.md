@@ -8,7 +8,7 @@ Nato per rivedere a casa le lezioni di Cisco Packet Tracer, funziona con qualsia
 
 <p align="center"><img src="screenshot/home.jpeg" alt="Schermata iniziale" width="640"></p>
 
-**Vai a:** [Scaricare](#scaricare-lexe) · [Uso](#uso) · [Cosa fa](#cosa-fa) · [Demo](#demo-interattiva) · [Novità](#novità-della-versione-32) · [Impostazioni](#impostazioni) · [Privacy](#privacy) · [Segnalazioni](#open-source-e-segnalazioni) · [Costruirlo da soli](#costruirlo-da-soli)
+**Vai a:** [Scaricare](#scaricare-lexe) · [Uso](#uso) · [Cosa fa](#cosa-fa) · [Demo](#demo-interattiva) · [Novità](#novità-della-versione-33) · [Impostazioni](#impostazioni) · [Privacy](#privacy) · [Segnalazioni](#open-source-e-segnalazioni) · [Costruirlo da soli](#costruirlo-da-soli)
 
 ## Scaricare l'exe
 1. Vai su **Releases** (colonna a destra del repository) e scarica `RegistratoreAzioni.exe` dell'ultima versione.
@@ -60,12 +60,23 @@ Una finta schermata di Windows: sul desktop ci sono le guide delle varie sezioni
 
 <p align="center"><img src="screenshot/benvenuto.jpeg" alt="Benvenuto al primo avvio" width="560"></p>
 
-## Novità della versione 3.2
+## Novità della versione 3.3
+
+- **Sensibilità regolabile nella registrazione avanzata**: sulla barretta c'è un nuovo tasto che apre uno slider (1–10). Si muove mentre registri e vale subito: più è alto, più «Schermata cambiata» salva. Due tasti: **Salva** (per questa registrazione) e **Definitivo** (anche per le prossime). Chiudendo il pannello senza scegliere torna il valore di prima.
+- Demo e guida (italiano e inglese) aggiornate con il nuovo tasto.
+
+<details>
+<summary><b>Versione 3.2</b></summary>
+
+### Versione 3.2
 
 Solo correzioni:
 
 - Correzioni generali all'animazione delle Impostazioni: la barra laterale resta ferma anche con lo sfondo e le icone mentre la pagina scorre.
+- Tolta l'ombra che compariva durante lo scorrimento e poi spariva di colpo; più spazio nella pagina «Info» tra «Sei aggiornato» e il numero della versione.
 - Demo (italiano e inglese): sistemata la logica della pausa nella parte della barretta.
+
+</details>
 
 <details>
 <summary><b>Versione 3.1</b></summary>
